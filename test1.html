@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QC Gauge Analysis Viewer</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css">
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #map { width: 100%; height: 100%; }
+
+        /* --- UI: Main Control Container --- */
+        .control-panel {
+            position: absolute;
+            top: 20px; right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px; /* Space between Time and Layer controls */
+            z-index: 1000;
+        }
+
+        /* 1. Time Controls (Top Row) */
+        #time-controls {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 280px;
+            justify-content: center;
+        }
+        
+        /* 2. Layer Controls (Bottom Row) */
+        #layer-controls {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            display: flex;
+            justify-content: space-around;
+            font-size: 14px;
+        }
+        
+        .layer-toggle {
+            display: flex; align-items: center; cursor: pointer;
+        }
+        .layer-toggle input { margin-right: 6px; cursor: pointer; transform: scale(1.2); }
+
+        /* Navigation Styles */
+        .display-group { text-align: center; display: flex; flex-direction: column; }
+        #date-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 1px; }
+        #time-label { font-size: 16px; font-weight: bold; color: #333; min-width: 110px; }
+        
+        button.nav-btn {
+            background: #0078d4; color: white; border: none;
+            width: 32px; height: 32px; border-radius: 50%;
+            font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+        button.nav-btn:hover { background: #005a9e; }
+        button.nav-btn:disabled { background: #ccc; cursor: not-allowed; }
+
+        /* --- Popup Styles --- */
+        .ol-popup {
+            position: absolute; background-color: white; box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+            padding: 15px; border-radius: 10px; border: 1px solid #cccccc;
+            bottom: 12px; left: -50px; min-width: 200px;
+        }
+        .ol-popup:after, .ol-popup:before {
+            top: 100%; border: solid transparent; content: " "; height: 0; width: 0; position: absolute; pointer-events: none;
+        }
+        .ol-popup:after { border-top-color: white; border-width: 10px; left: 48px; margin-left: -10px; }
+        .ol-popup:before { border-top-color: #cccccc; border-width: 11px; left: 48px; margin-left: -11px; }
+        .ol-popup-closer {
+            text-decoration: none; position: absolute; top: 2px; right: 8px; color: #999; font-size: 20px; font-weight: bold;
+        }
+        .ol-popup-closer:after { content: "×"; }
+        .popup-row { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 14px; }
+        .popup-header { font-size: 16px; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; color: #0078d4; }
+    </style>
+</head>
+<body>
+
+<div class="control-panel">
+    <div id="time-controls">
+        <button id="btn-prev" class="nav-btn" title="Previous">&#8592;</button>
+        <div class="display-group">
+            <span id="date-label">LOADING...</span>
+            <span id="time-label">-- : --</span>
+        </div>
+        <button id="btn-next" class="nav-btn" title="Next">&#8594;</button>
+    </div>
+
+    <div id="layer-controls">
+        <label class="layer-toggle" title="Multi-Radar/Multi-Sensor (Observed)">
+            <input type="checkbox" id="chk-mrms" checked> MRMS (Obs)
+        </label>
+        <label class="layer-toggle" title="National Blend of Models (Forecast)">
+            <input type="checkbox" id="chk-nbm"> NBM (Fcst)
+        </label>
+    </div>
+</div>
+
+<div id="map"></div>
+<div id="popup" class="ol-popup">
+    <a href="#" id="popup-closer" class="ol-popup-closer"></a>
+    <div id="popup-content"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"></script>
+
+<script>
+    // ================= CONFIGURATION =================
+    const JSON_FILENAME = "map_data_20260212.json"; 
+    const BASE_IMAGE_URL = "https://www.cbrfc.noaa.gov/dbdata/station/auto_qc";
+    const PROJ_MAP = 'EPSG:3857';
+    // =================================================
+
+    // --- Initialize Map Layers ---
+    const weatherImageGroup = new ol.layer.Group({ zIndex: 10 });
+    const stationSource = new ol.source.Vector();
+    const stationLayer = new ol.layer.Vector({ source: stationSource, zIndex: 20 });
+    
+    // --- Initialize Overlay ---
+    const container = document.getElementById('popup');
+    const content = document.getElementById('popup-content');
+    const closer = document.getElementById('popup-closer');
+    const overlay = new ol.Overlay({ element: container, autoPan: true });
+
+    closer.onclick = () => { overlay.setPosition(undefined); return false; };
+
+    const map = new ol.Map({
+        target: 'map',
+        overlays: [overlay],
+        layers: [ new ol.layer.Tile({ source: new ol.source.OSM() }), weatherImageGroup, stationLayer ],
+        view: new ol.View({ center: ol.proj.fromLonLat([-111.5, 39.0]), zoom: 6 })
+    });
+
+    // --- State Management ---
+    let appState = {
+        manifest: null,
+        timeKeys: [],
+        currentIndex: 0
+    };
+
+    // --- Load Data ---
+    fetch(JSON_FILENAME)
+        .then(res => res.json())
+        .then(data => initApp(data))
+        .catch(err => console.error("Error loading JSON:", err));
+
+    function initApp(manifest) {
+        appState.manifest = manifest;
+        appState.timeKeys = Object.keys(manifest.assets).sort();
+
+        // Load Stations
+        const features = new ol.format.GeoJSON().readFeatures(manifest.stations, {
+            dataProjection: 'EPSG:4326', featureProjection: PROJ_MAP
+        });
+        stationSource.addFeatures(features);
+
+        // Date Display
+        const d = manifest.date;
+        const prettyDate = new Date(d.substring(0,4), parseInt(d.substring(4,6))-1, d.substring(6,8))
+            .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        document.getElementById('date-label').innerText = prettyDate;
+
+        // Event Listeners
+        document.getElementById('btn-prev').addEventListener('click', () => changeTime(-1));
+        document.getElementById('btn-next').addEventListener('click', () => changeTime(1));
+        
+        // NEW: Layer Toggles triggers map update
+        document.getElementById('chk-mrms').addEventListener('change', updateMapState);
+        document.getElementById('chk-nbm').addEventListener('change', updateMapState);
+
+        if (appState.timeKeys.length > 0) updateMapState();
+    }
+
+    function changeTime(dir) {
+        const newIndex = appState.currentIndex + dir;
+        if (newIndex >= 0 && newIndex < appState.timeKeys.length) {
+            appState.currentIndex = newIndex;
+            updateMapState();
+        }
+    }
+
+    function updateMapState() {
+        const key = appState.timeKeys[appState.currentIndex];
+        const asset = appState.manifest.assets[key];
+
+        // 1. Update UI
+        document.getElementById('time-label').innerText = asset.label;
+        document.getElementById('btn-prev').disabled = (appState.currentIndex === 0);
+        document.getElementById('btn-next').disabled = (appState.currentIndex === appState.timeKeys.length - 1);
+
+        // 2. Clear Layers
+        weatherImageGroup.getLayers().clear();
+
+        // 3. Helper to Add Layer
+        const addLayer = (href, typeStr, z) => {
+            // NEW: Check if the checkbox is checked before adding!
+            const isChecked = document.getElementById(`chk-${typeStr}`).checked;
+            
+            if (!href || !isChecked) return; // Skip if null OR unchecked
+
+            const meta = appState.manifest.spatial_metadata[typeStr];
+            const fullUrl = `${BASE_IMAGE_URL}${href}`;
+            const extent = ol.proj.transformExtent(meta.extent, meta.projection, PROJ_MAP);
+            
+            weatherImageGroup.getLayers().push(new ol.layer.Image({
+                opacity: 0.7, zIndex: z,
+                source: new ol.source.ImageStatic({
+                    url: fullUrl, imageExtent: extent, projection: PROJ_MAP
+                })
+            }));
+        };
+
+        // Add layers based on checkboxes
+        addLayer(asset.mrms_href, 'mrms', 1);
+        addLayer(asset.nbm_href, 'nbm', 2);
+
+        // 4. Update Station Colors
+        stationSource.getFeatures().forEach(f => {
+            const val = (f.getProperties().obs[key] || {}).ob;
+            let color = '#ccc', radius = 4;
+            if (val !== null) { color = val > 0 ? 'dodgerblue' : 'saddlebrown'; radius = 6; }
+            
+            f.setStyle(new ol.style.Style({
+                image: new ol.style.Circle({
+                    radius: radius, fill: new ol.style.Fill({ color: color }),
+                    stroke: new ol.style.Stroke({ color: 'white', width: 1.5 })
+                })
+            }));
+        });
+    }
+
+    // --- Click Popup Logic ---
+    map.on('click', evt => {
+        const feature = map.forEachFeatureAtPixel(evt.pixel, f => f);
+        if (feature) {
+            const props = feature.getProperties();
+	    console.log('props', props)
+            const key = appState.timeKeys[appState.currentIndex];
+            const obs = props.obs[key] || {};
+            const fmt = v => (v === null || v === undefined) ? "N/A" : v;
+
+            content.innerHTML = `
+                <div class="popup-header">${props.id} <small>(${fmt(props.elev)}ft)</small></div>
+                <div class="popup-row"><strong>Gauge Ob:</strong> <span>${fmt(obs.ob)}</span></div>
+                <div class="popup-row"><strong>MRMS (QPE):</strong> <span>${fmt(obs.mrms)}</span></div>
+                <div class="popup-row"><strong>NBM (QPF):</strong> <span>${fmt(obs.nbm)}</span></div>
+            `;
+            overlay.setPosition(evt.coordinate);
+        } else {
+            overlay.setPosition(undefined);
+        }
+    });
+
+    map.on('pointermove', e => {
+        const hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent));
+        map.getTargetElement().style.cursor = hit ? 'pointer' : '';
+    });
+
+</script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NASA IMERG Early Run Over MODIS</title>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css">
+    
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
+        #map { width: 100%; height: 100%; background: #000; } /* Changed to black for better ocean contrast */
+
+        .time-label {
+            position: absolute; top: 20px; right: 20px;
+            background: rgba(0, 120, 212, 0.9); color: white;
+            padding: 10px 15px; border-radius: 6px; font-weight: bold;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3); z-index: 1000;
+        }
+
+        .legend-panel {
+            position: absolute; bottom: 30px; right: 20px;
+            background: rgba(255, 255, 255, 0.95); padding: 15px;
+            border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000; pointer-events: none;
+        }
+        
+        .legend-panel h4 { margin: 0 0 10px 0; font-size: 14px; border-bottom: 1px solid #ccc; padding-bottom: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+<div class="time-label">NASA IMERG Precipitation<br>Valid: 2024-03-03 @ 06:00Z</div>
+
+<div class="legend-panel">
+    <h4>Precip Rate (mm/hr)</h4>
+    <img src="https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?Service=WMS&Request=GetLegendGraphic&Layer=IMERG_Precipitation_Rate_30min_v7_NRT&Style=default&Format=image/png" alt="Legend">
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"></script>
+
+<script>
+  // 1. Create the BASE layer (MODIS TrueColor - Opaque JPEG, 250m grid)
+  var modisSource = new ol.source.WMTS({
+    url: 'https://gibs-{a-c}.earthdata.nasa.gov/wmts/epsg4326/best/wmts.cgi?TIME=2024-03-03',
+    layer: 'MODIS_Terra_CorrectedReflectance_TrueColor',
+    format: 'image/jpeg',
+    matrixSet: '250m',
+    tileGrid: new ol.tilegrid.WMTS({
+      origin: [-180, 90],
+      resolutions: [
+        0.5625, 0.28125, 0.140625, 0.0703125, 
+        0.03515625, 0.017578125, 0.0087890625, 
+        0.00439453125, 0.002197265625
+      ],
+      matrixIds: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+      tileSize: 512
+    })
+  });
+  
+  var modisLayer = new ol.layer.Tile({
+    source: modisSource,
+    extent: [-180, -90, 180, 90]
+  });
+
+  // 2. Create the OVERLAY layer (IMERG Precip - Transparent PNG, 2km grid)
+  var imergSource = new ol.source.WMTS({
+    url: 'https://gibs-{a-c}.earthdata.nasa.gov/wmts/epsg4326/best/wmts.cgi?TIME=2026-03-03T03:30:00Z',
+    layer: 'IMERG_Precipitation_Rate_30min',
+    format: 'image/png',
+    matrixSet: '2km',
+    tileGrid: new ol.tilegrid.WMTS({
+      origin: [-180, 90],
+      resolutions: [
+        0.5625, 0.28125, 0.140625, 
+        0.0703125, 0.03515625, 0.017578125
+      ],
+      matrixIds: [0, 1, 2, 3, 4, 5],
+      tileSize: 512
+    })
+  });
+
+  var imergLayer = new ol.layer.Tile({
+    source: imergSource,
+    extent: [-180, -90, 180, 90],
+    opacity: 0.8 // Optional: make the precip slightly transparent so terrain shows through
+  });
+
+  var imergSource1 = new ol.source.WMTS({
+    url: 'https://gibs-{a-c}.earthdata.nasa.gov/wmts/epsg4326/best/wmts.cgi?TIME=2026-03-03T05:30:00Z',
+    layer: 'IMERG_Precipitation_Rate_30min',
+    format: 'image/png',
+    matrixSet: '2km',
+    tileGrid: new ol.tilegrid.WMTS({
+      origin: [-180, 90],
+      resolutions: [
+        0.5625, 0.28125, 0.140625, 
+        0.0703125, 0.03515625, 0.017578125
+      ],
+      matrixIds: [0, 1, 2, 3, 4, 5],
+      tileSize: 512
+    })
+  });
+
+  var imergLayer1 = new ol.layer.Tile({
+    source: imergSource1,
+    extent: [-180, -90, 180, 90],
+    opacity: 0.8 // Optional: make the precip slightly transparent so terrain shows through
+  });
+
+  // 3. Initialize the Map with both layers
+  var map = new ol.Map({
+    target: 'map',
+    layers: [
+         new ol.layer.Tile({ source: new ol.source.OSM() }),
+        imergLayer1,
+        imergLayer
+    ], // Array order dictates rendering order (bottom to top)
+    view: new ol.View({
+      projection: 'EPSG:4326',
+      extent: [-180, -90, 180, 90],
+      center: [-95, 38], // Centered over the US for a better starting view
+      zoom: 4,
+      minZoom: 2,
+      maxZoom: 8
+    })
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QC Gauge Analysis Viewer</title>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css">
+    
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        
+        /* White background for standard map look */
+        #map { width: 100%; height: 100%; background: #fff; }
+
+        /* --- UI: Controls --- */
+        .control-panel {
+            position: absolute; top: 20px; right: 20px;
+            display: flex; flex-direction: column; gap: 10px; z-index: 1000;
+            width: 280px;
+        }
+
+        .panel-box {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 15px; border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+
+        /* Time Controls */
+        #time-controls { display: flex; align-items: center; justify-content: space-between; }
+        .display-group { text-align: center; display: flex; flex-direction: column; }
+        #date-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 1px; }
+        #time-label { font-size: 16px; font-weight: bold; color: #333; }
+        
+        button.nav-btn {
+            background: #0078d4; color: white; border: none; width: 32px; height: 32px;
+            border-radius: 50%; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+        button.nav-btn:hover { background: #005a9e; }
+        button.nav-btn:disabled { background: #ccc; cursor: not-allowed; }
+
+        /* Checkboxes */
+        h4 { margin: 0 0 8px 0; font-size: 13px; color: #333; text-transform: uppercase; border-bottom: 1px solid #eee; padding-bottom: 4px; }
+        .chk-row { display: flex; align-items: center; font-size: 14px; margin-bottom: 5px; cursor: pointer; }
+        .chk-row input { margin-right: 8px; transform: scale(1.1); cursor: pointer; }
+        .color-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 8px; border: 1px solid #ccc; }
+
+        /* --- Popup --- */
+        .ol-popup {
+            position: absolute; background-color: white; box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            padding: 15px; border-radius: 8px; border: 1px solid #ccc;
+            bottom: 12px; left: -50px; min-width: 280px; font-size: 13px;
+        }
+        .ol-popup:after, .ol-popup:before {
+            top: 100%; border: solid transparent; content: " "; height: 0; width: 0; position: absolute; pointer-events: none;
+        }
+        .ol-popup:after { border-top-color: white; border-width: 10px; left: 48px; margin-left: -10px; }
+        .ol-popup:before { border-top-color: #ccc; border-width: 11px; left: 48px; margin-left: -11px; }
+        .ol-popup-closer {
+            text-decoration: none; position: absolute; top: 2px; right: 8px; color: #999; font-size: 20px; font-weight: bold;
+        }
+        
+        .popup-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .popup-header { font-size: 15px; font-weight: bold; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px; color: #0078d4; }
+        hr { border: 0; border-top: 1px solid #eee; margin: 6px 0; }
+
+    </style>
+</head>
+<body>
+
+<div class="control-panel">
+    <div id="time-controls" class="panel-box">
+        <button id="btn-prev" class="nav-btn">&#8592;</button>
+        <div class="display-group">
+            <span id="date-label">LOADING...</span>
+            <span id="time-label">-- : --</span>
+        </div>
+        <button id="btn-next" class="nav-btn">&#8594;</button>
+    </div>
+
+    <div id="layer-controls" class="panel-box">
+        <h4>Grids</h4>
+        <label class="chk-row"><input type="checkbox" id="chk-mrms" checked> MRMS (Obs)</label>
+        <label class="chk-row"><input type="checkbox" id="chk-nbm"> NBM (Fcst)</label>
+    </div>
+
+    <div id="filter-controls" class="panel-box">
+        <h4>QC Status</h4>
+        <label class="chk-row"><input type="checkbox" id="chk-pass" checked> 
+            <span class="color-dot" style="background:green;"></span>Pass (&le;1)
+        </label>
+        <label class="chk-row"><input type="checkbox" id="chk-suspect" checked> 
+            <span class="color-dot" style="background:orange;"></span>Suspect (2-31)
+        </label>
+        <label class="chk-row"><input type="checkbox" id="chk-bad" checked> 
+            <span class="color-dot" style="background:red;"></span>Bad (>31)
+        </label>
+        <label class="chk-row"><input type="checkbox" id="chk-miss" checked> 
+            <span class="color-dot" style="background:gray;"></span>Missing
+        </label>
+    </div>
+</div>
+
+<div id="map"></div>
+<div id="popup" class="ol-popup">
+    <a href="#" id="popup-closer" class="ol-popup-closer">×</a>
+    <div id="popup-content"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"></script>
+
+
+<script>
+    // ================= CONFIGURATION =================
+    const JSON_FILENAME = "map_data_20260212.json"; 
+    const BASE_IMAGE_URL = "https://www.cbrfc.noaa.gov/dbdata/station/auto_qc";
+    const PROJ_MAP = 'EPSG:3857';
+    // =================================================
+
+    // --- Layers ---
+    const weatherImageGroup = new ol.layer.Group({ zIndex: 10 });
+    const stationSource = new ol.source.Vector();
+    const stationLayer = new ol.layer.Vector({ source: stationSource, zIndex: 20 });
+    
+    // --- Overlay ---
+    const container = document.getElementById('popup');
+    const content = document.getElementById('popup-content');
+    const closer = document.getElementById('popup-closer');
+    const overlay = new ol.Overlay({ element: container, autoPan: true, autoPanAnimation: { duration: 250 } });
+    closer.onclick = () => { overlay.setPosition(undefined); closer.blur(); return false; };
+
+    // --- Map Init ---
+    const map = new ol.Map({
+        target: 'map',
+        overlays: [overlay],
+        layers: [ 
+            // Standard White OSM Base Map
+            new ol.layer.Tile({ source: new ol.source.OSM() }),
+            weatherImageGroup, 
+            stationLayer 
+        ],
+        view: new ol.View({ center: ol.proj.fromLonLat([-111.5, 39.0]), zoom: 6 })
+    });
+
+    let appState = { manifest: null, timeKeys: [], currentIndex: 0 };
+
+    // --- Load Data ---
+    fetch(JSON_FILENAME).then(r => r.json()).then(initApp).catch(e => console.error(e));
+
+    function initApp(data) {
+        appState.manifest = data;
+        appState.timeKeys = Object.keys(data.assets).sort();
+
+        const features = new ol.format.GeoJSON().readFeatures(data.stations, {
+            dataProjection: 'EPSG:4326', featureProjection: PROJ_MAP
+        });
+        stationSource.addFeatures(features);
+
+        // Date Display
+        const d = data.date;
+        const prettyDate = new Date(d.substring(0,4), parseInt(d.substring(4,6))-1, d.substring(6,8))
+            .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        document.getElementById('date-label').innerText = prettyDate;
+
+        // Listeners
+        document.getElementById('btn-prev').onclick = () => changeTime(-1);
+        document.getElementById('btn-next').onclick = () => changeTime(1);
+        
+        document.querySelectorAll('input[type=checkbox]').forEach(el => {
+            el.addEventListener('change', updateMapState);
+        });
+
+        if (appState.timeKeys.length) updateMapState();
+    }
+
+    function changeTime(dir) {
+        const next = appState.currentIndex + dir;
+        if (next >= 0 && next < appState.timeKeys.length) {
+            appState.currentIndex = next;
+            updateMapState();
+        }
+    }
+
+    // --- ROBUST DATA LOOKUP HELPER ---
+    // Checks multiple possible key names for a value
+    function getVal(obs, keys) {
+        for (let k of keys) {
+            if (obs[k] !== undefined && obs[k] !== null) return obs[k];
+        }
+        return null; // Return null if nothing found
+    }
+
+    function updateMapState() {
+        const key = appState.timeKeys[appState.currentIndex];
+        const asset = appState.manifest.assets[key];
+
+        // 1. UI
+        document.getElementById('time-label').innerText = asset.label;
+        document.getElementById('btn-prev').disabled = (appState.currentIndex === 0);
+        document.getElementById('btn-next').disabled = (appState.currentIndex === appState.timeKeys.length - 1);
+
+        // 2. Images
+        weatherImageGroup.getLayers().clear();
+        const addLayer = (href, typeStr, z) => {
+            if (!href || !document.getElementById(`chk-${typeStr}`).checked) return;
+            const meta = appState.manifest.spatial_metadata[typeStr];
+            const extent = ol.proj.transformExtent(meta.extent, meta.projection, PROJ_MAP);
+            weatherImageGroup.getLayers().push(new ol.layer.Image({
+                opacity: 0.7, zIndex: z,
+                source: new ol.source.ImageStatic({
+                    url: `${BASE_IMAGE_URL}${href}`, imageExtent: extent, projection: PROJ_MAP
+                })
+            }));
+        };
+        addLayer(asset.mrms_href, 'mrms', 1);
+        addLayer(asset.nbm_href, 'nbm', 2);
+
+        // 3. Station Logic
+        const showPass = document.getElementById('chk-pass').checked;
+        const showSuspect = document.getElementById('chk-suspect').checked;
+        const showBad = document.getElementById('chk-bad').checked;
+        const showMiss = document.getElementById('chk-miss').checked;
+
+        stationSource.getFeatures().forEach(f => {
+            const obs = (f.getProperties().obs[key] || {});
+            
+            // ROBUST LOOKUP: Check 'flag' OR 'ob_flag'
+            const flag = getVal(obs, ['flag', 'ob_flag']);
+
+            let color = null; 
+
+            if (flag === null) {
+                if (showMiss) color = 'gray';
+            } else if (flag <= 1) {
+                if (showPass) color = 'green';
+            } else if (flag <= 31) {
+                if (showSuspect) color = 'orange';
+            } else {
+                if (showBad) color = 'red';
+            }
+
+            if (color) {
+                f.setStyle(new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 5,
+                        fill: new ol.style.Fill({ color: color }),
+                        stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 })
+                    })
+                }));
+            } else {
+                f.setStyle(new ol.style.Style(null)); 
+            }
+        });
+        
+        overlay.setPosition(undefined);
+    }
+
+    // --- Popup Logic ---
+    map.on('click', evt => {
+        const feature = map.forEachFeatureAtPixel(evt.pixel, f => f);
+        
+        if (feature) {
+             // Only show if visible
+            const style = feature.getStyle();
+            // Check if style is not null/empty
+            if (!style || (style.getImage && !style.getImage())) return;
+
+            const props = feature.getProperties();
+            const key = appState.timeKeys[appState.currentIndex];
+            const obs = props.obs[key] || {};
+            
+            // --- ROBUST LOOKUP FOR POPUP ---
+            // We define lists of possible keys for each field
+            const valOb = getVal(obs, ['ob']);
+            const valFlag = getVal(obs, ['flag', 'ob_flag']);
+            const valReason = getVal(obs, ['reason', 'ob_reason']);
+            const valAlgo = getVal(obs, ['algo', 'decision_tree', 'ob_decision_tree']);
+            const valMrms = getVal(obs, ['mrms', 'mrms_qpe', 'ob_mrms_qpe']);
+            const valNbm = getVal(obs, ['nbm', 'nbm_qpf', 'ob_nbm_qpf']);
+            const valRqi = getVal(obs, ['rqi', 'mrms_rqi', 'ob_mrms_rqi']);
+
+            // Formatters
+            const fmt = (v) => (v === null || v === undefined) ? "N/A" : v;
+            const fmtNum = (v) => (typeof v === 'number') ? v.toFixed(2) : fmt(v);
+
+            content.innerHTML = `
+                <div class="popup-header">${props.id} <small>(${fmt(props.elev)}ft)</small></div>
+                <div class="popup-row"><strong>Value:</strong> <span>${fmt(valOb)}</span></div>
+                <div class="popup-row"><strong>Flag:</strong> <span>${fmt(valFlag)}</span></div>
+                <div class="popup-row"><strong>Reason:</strong> <span>${fmt(valReason)}</span></div>
+                <hr>
+                <div class="popup-row"><strong>Method:</strong> <span>${fmt(valAlgo)}</span></div>
+                <div class="popup-row"><strong>MRMS (Obs):</strong> <span>${fmtNum(valMrms)}</span></div>
+                <div class="popup-row"><strong>NBM (Fcst):</strong> <span>${fmtNum(valNbm)}</span></div>
+                <div class="popup-row"><strong>RQI:</strong> <span>${fmtNum(valRqi)}</span></div>
+            `;
+            overlay.setPosition(evt.coordinate);
+        } else {
+            overlay.setPosition(undefined);
+        }
+    });
+
+    map.on('pointermove', e => {
+        const hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent), {
+            layerFilter: (l) => l === stationLayer
+        });
+        map.getTargetElement().style.cursor = hit ? 'pointer' : '';
+    });
+
+</script>
+</body>
+</html>

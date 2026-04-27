@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QC Gauge Analysis Viewer</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css">
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
+        #map { width: 100%; height: 100%; }
+        
+        /* A simple floating control panel */
+        #controls-panel {
+            position: absolute;
+            top: 15px; right: 15px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            z-index: 1000; /* Ensure it's above the map */
+            min-width: 250px;
+        }
+        h3 { margin: 0 0 15px 0; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        select { width: 100%; padding: 8px; margin-bottom: 15px; font-size: 16px; }
+        
+        #popup-info {
+            margin-top: 15px; padding-top: 15px;
+            border-top: 2px solid #eee; font-size: 14px;
+            display: none; /* Hidden until clicked */
+        }
+        #popup-info h4 { margin: 0 0 5px 0; color: #555; }
+        .data-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .val { font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="controls-panel">
+    <h3>Weather Viewer</h3>
+    <label for="time-select">Select Time Window:</label>
+    <select id="time-select">
+        <option value="">Loading data...</option>
+    </select>
+    
+    <div id="popup-info">
+        <h4>Station Data: <span id="p-id"></span></h4>
+        <div class="data-row">Gauge Ob: <span id="p-ob" class="val">--</span></div>
+        <div class="data-row">MRMS (QPE): <span id="p-mrms" class="val">--</span></div>
+        <div class="data-row">NBM (QPF): <span id="p-nbm" class="val">--</span></div>
+    </div>
+</div>
+
+<div id="map"></div>
+
+
+<script src="https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"></script>
+
+<script>
+    // ==================================================================
+    // CONFIGURATION
+    // ==================================================================
+    // TODO: Update this to the specific filename your script just generated.
+    // e.g., "map_data_20260212.json"
+    const JSON_FILENAME = "map_data_20260212.json";
+    const BASE_IMAGE_URL = "https://www.cbrfc.noaa.gov/dbdata/station/auto_qc";
+    
+    // WGS84 (Lat/Lon) projection used in your JSON metadata
+    const PROJ_WGS84 = 'EPSG:4326';
+    // Web Mercator projection used by the map view
+    const PROJ_MAP = 'EPSG:3857';
+    // ==================================================================
+
+
+    // --- 1. Initialize Map and Base Layers ---
+    
+    // A group to hold the weather images (MRMS/NBM) so we can clear them easily
+    const weatherImageGroup = new ol.layer.Group({ zIndex: 10 });
+    
+    // The vector layer for stations
+    const stationSource = new ol.source.Vector();
+    const stationLayer = new ol.layer.Vector({
+        source: stationSource,
+        zIndex: 20, // Stations always on top of images
+        // Default style (will be overridden dynamically)
+        style: new ol.style.Style({
+            image: new ol.style.Circle({
+                radius: 5, fill: new ol.style.Fill({color: '#888'})
+            })
+        })
+    });
+
+    const map = new ol.Map({
+        target: 'map',
+        layers: [
+            new ol.layer.Tile({ source: new ol.source.OSM() }), // Standard base map
+            weatherImageGroup,
+            stationLayer
+        ],
+        view: new ol.View({
+            // Center roughly over the western US, zoomed out
+            center: ol.proj.fromLonLat([-111.5, 39.0]),
+            zoom: 6
+        })
+    });
+
+
+    // --- 2. Fetch and Load Data ---
+    console.log(`Fetching manifest: ${JSON_FILENAME}`);
+    fetch(JSON_FILENAME)
+        .then(response => {
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            return response.json();
+        })
+        .then(manifest => {
+            console.log("Manifest loaded successfully:", manifest);
+            initViewer(manifest);
+        })
+        .catch(error => {
+            console.error("Error loading JSON manifest:", error);
+            document.querySelector('#controls-panel h3').textContent = "Error Loading Data";
+            document.getElementById('time-select').innerHTML = `<option>See console for details</option>`;
+        });
+
+
+    // --- 3. Core Logic: Initialize UI and Data ---
+    let globalManifest = null; // Keep a reference to the data
+
+    function initViewer(manifest) {
+        globalManifest = manifest;
+
+        // A. Load Stations into Vector Source
+        // GeoJSON reader automatically handles projection transform if told the data projection
+        const features = new ol.format.GeoJSON().readFeatures(manifest.stations, {
+            dataProjection: PROJ_WGS84,
+            featureProjection: PROJ_MAP
+        });
+        stationSource.addFeatures(features);
+        
+        // Fit map view to stations if needed: map.getView().fit(stationSource.getExtent());
+
+
+        // B. Populate Time Select Dropdown
+        const timeSelect = document.getElementById('time-select');
+        timeSelect.innerHTML = ''; // Clear "loading" message
+        
+        // Sort keys alphabetically (e.g., 06z, 12z, 18z)
+        const sortedKeys = Object.keys(manifest.assets).sort();
+        
+        sortedKeys.forEach(key => {
+            const assetData = manifest.assets[key];
+            const option = document.createElement('option');
+            option.value = key;
+            // Use the pretty label created in Python
+            option.textContent = assetData.label; 
+            timeSelect.appendChild(option);
+        });
+
+        // C. Add Event Listener for Dropdown Change
+        timeSelect.addEventListener('change', (e) => {
+            updateMapState(e.target.value);
+        });
+
+        // D. Trigger Initial State (Load first available time)
+        if (sortedKeys.length > 0) {
+            updateMapState(sortedKeys[0]);
+        }
+    }
+
+
+    // --- 4. Core Logic: Update Map based on Selected Time ---
+    function updateMapState(selectedTimeKey) {
+        console.log(`Switching to time window: ${selectedTimeKey}`);
+        const assetData = globalManifest.assets[selectedTimeKey];
+        
+        // Clear old images so we don't stack 06z on top of 12z
+        weatherImageGroup.getLayers().clear(); 
+
+        // --- HELPER: reusable function to add a layer ---
+        const addWeatherLayer = (href, metadataKey, zIndex) => {
+            if (!href) return; // Skip if null (no image generated)
+
+            const meta = globalManifest.spatial_metadata[metadataKey];
+            
+            // 1. Dynamic URL Construction
+            // Ensure we handle the leading slash correctly
+            // If href is "/interactive_images/...", and base is ".../auto_qc"
+            const fullUrl = `${BASE_IMAGE_URL}${href}`;
+
+            // 2. Transform Bounds
+            const mapExtent = ol.proj.transformExtent(
+                meta.extent, 
+                meta.projection, 
+                PROJ_MAP
+            );
+
+            // 3. Create Layer
+            const layer = new ol.layer.Image({
+                opacity: 0.7,
+                zIndex: zIndex, // Control which draws on top
+                source: new ol.source.ImageStatic({
+                    url: fullUrl,
+                    imageExtent: mapExtent,
+                    projection: PROJ_MAP
+                })
+            });
+            
+            weatherImageGroup.getLayers().push(layer);
+        };
+
+        // --- EXECUTE: Add the layers ---
+        // We add MRMS first (bottom), then NBM (top). 
+        // You can change opacity or zIndex to preference.
+        addWeatherLayer(assetData.mrms_href, 'mrms', 1);
+        addWeatherLayer(assetData.nbm_href, 'nbm', 2);
+
+
+        // --- Update Stations (Vector Styling) ---
+        stationSource.getFeatures().forEach(feature => {
+            const props = feature.getProperties();
+            const timeData = props.obs[selectedTimeKey] || {};
+            const val = timeData.ob;
+
+            // Simple styling logic: Blue/Red/Gray
+            let color = '#cccccc'; 
+            let radius = 4;
+            let stroke = 'silver';
+
+            if (val !== null) {
+                // If it's valid data
+                color = val > 0 ? 'dodgerblue' : 'saddlebrown';
+                radius = 6;
+                stroke = 'white';
+            }
+
+            feature.setStyle(new ol.style.Style({
+                image: new ol.style.Circle({
+                    radius: radius,
+                    fill: new ol.style.Fill({ color: color }),
+                    stroke: new ol.style.Stroke({ color: stroke, width: 1.5 })
+                })
+            }));
+        });
+
+        // Reset popup if open
+        document.getElementById('popup-info').style.display = 'none';
+    }
+
+    // --- 5. Map Interaction (Click for Popup) ---
+    map.on('click', (evt) => {
+        // Find the feature under the mouse click
+        const feature = map.forEachFeatureAtPixel(evt.pixel, feature => feature);
+
+        if (feature) {
+            const props = feature.getProperties();
+            const selectedTimeKey = document.getElementById('time-select').value;
+            // Get data specifically for the time currently selected in dropdown
+            const obsData = props.obs[selectedTimeKey] || {};
+
+            // Populate Popup HTML
+            document.getElementById('p-id').textContent = props.id;
+            // Use '??' (Nullish coalescing) to show 'N/A' only if value is actually null
+            document.getElementById('p-ob').textContent = obsData.ob ?? 'N/A';
+            document.getElementById('p-mrms').textContent = obsData.mrms ?? 'N/A';
+            document.getElementById('p-nbm').textContent = obsData.nbm ?? 'N/A';
+            
+            document.getElementById('popup-info').style.display = 'block';
+        } else {
+            // Hide popup if clicking on empty map
+            document.getElementById('popup-info').style.display = 'none';
+        }
+    });
+
+</script>
+</body>
+</html>

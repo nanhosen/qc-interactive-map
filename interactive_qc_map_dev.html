@@ -116,9 +116,8 @@
     </div>
 
     <div id="label-controls" class="panel-box">
-        <h4>Map Labels</h4>
-        <label class="chk-row"><input type="checkbox" id="chk-label-id"> Station ID</label>
-        <label class="chk-row"><input type="checkbox" id="chk-label-val"> Obs Value</label>
+        <h4>Map Display</h4>
+        <label class="chk-row"><input type="checkbox" id="chk-label-id"> Show Station ID</label>
     </div>
 
     <div id="layer-controls" class="panel-box">
@@ -134,12 +133,12 @@
           <span class="color-dot" style="background:green;"></span>Pass (&le;1)
       </label>
       <label class="chk-row"><input type="checkbox" id="chk-suspect" checked> 
-          <span class="color-dot" style="background:orange;"></span>Suspect (2-31)
+          <span class="color-dot" style="background:red;"></span>Suspect (2-31)
       </label>
       <label class="chk-row"><input type="checkbox" id="chk-bad" checked> 
           <span class="color-dot" style="background:red;"></span>Bad (>31)
       </label>
-      <label class="chk-row"><input type="checkbox" id="chk-miss" checked> 
+      <label class="chk-row"><input type="checkbox" id="chk-miss"> 
           <span class="color-dot" style="background:gray;"></span>Missing
       </label>
       
@@ -161,6 +160,7 @@
     // ================= CONFIGURATION =================
     const BASE_IMAGE_URL = "https://www.cbrfc.noaa.gov/dbdata/station/auto_qc";
     const PROJ_MAP = 'EPSG:3857';
+    // =================================================
 
     // --- NEW: Human-Readable Flag Translations ---
     const FLAG_DESCRIPTIONS = {
@@ -178,63 +178,65 @@
     };
 
     const text_descriptions = {
-        "RQI >= 0.4 and Radar QDP == 0.00": "Radar quality is good and shows no precipitation",
-        "RQI >= 0.4 and 0.00 < Radar QDP <= 0.10": "radar quality is good and shows light precipitation",
-        "RQI >= 0.4 and Radar QDP > 0.10": "Radar quality is good and shows moderate/heavy precipitation",
-        "RQI >= 0.4, Radar QDP < 0.00, NBM QPF < 0.00": "Radar quality is good; NBM and radar showing <0",
-        "RQI >= 0.4, Radar QDP < 0.00, 0.00 <= NBM QPF <= 0.20":"Radar quality is good but Radar shows <0 and NBM shows precip",
-        "RQI >= 0.4, Radar QDP < 0.00, NBM QPF > 0.20": "Radar quality is good but Radar shows  <0 and NBM >0.2",
-        "RQI < 0.4, NBM QPF < 0.00, and Radar QDP < 0.00" : "Radar quality is poor, but both radar and NBM show <0",
-        "RQI < 0.4, and (NBM QPF > 0.20 or Radar QDP > 0.20)" : "Radar quality is poor, but either radar or NBM show moderate/heavy precipitation",
-        "RQI < 0.4, (NBM QPF/Radar QDP not > 0.00), and NBM QPF < 0.00" : "Radar quality is poor, and neither radar nor NBM show precipitation",
-        "RQI < 0.4, (NBM QPF/Radar QDP not > 0.20), and 0.00 <= NBM QPF <= 0.20" : "Radar quality is poor, NBM and radar don't agree",
-        "RQI < 0.4, no specific non-zero QPF/QDP condition met." : "Radar quality is poor, and NBM and radar don't meet necessary conditions",
-        "No conditions met in decision tree." : "No conditions met in decision tree.",
-        "pass": "Passed outlier equation checks",
-        "gauge too low": "Gauge failed QC because it was significantly lower than radar/model estimates.",
-        "gauge too high": "Gauge failed QC because it was significantly higher than radar/model estimates.",
-        "conditional pass 10: rqi < 0.4, 0 <= qpf <= 0.10, qpe <= 0.10":"Poor radar quality, light QPF",
-        "conditional pass 11: rqi < 0.4, qpf < 0 and qpe < 0": "Poor radar quality, NBM and radar show <0",
-        "conditional pass 11: rqi < 0.4, qpe < 0, qpf < 0": "Poor radar quality, NBM and radar show <0",
-        "winter imapcts: rqi < 0.4, qpe or qpf > 0.10":"Poor radar quality, either radar or NBM show QPE > 0.10",
-        "winter imapcts: rqi > 0.4, qpe > 0.10": "Good radar quality, MRMS shows QPE > 0.10",
-        "conditional pass 10: rqi > 0.4, 0 <= qpe <= 0.10": "Good radar quality, MRMS has light QPE (0 to 0.10 inches)",
-        "pass 0: rqi > 0.4, qpe = 0": "Passed QC: Good radar quality and MRMS shows no precipitation",
-        "winter imapcts: rqi > 0.4, qpe < 0, qpf > 0.10": "Good radar quality, MRMS shows <0 but NBM shows >0.10",
-        "conditional pass 10: rqi > 0.4, qpe < 0, 0 <= qpf <= 0.10":"Good radar quality, MRMS shows <0 but NBM has light QPF (0 to 0.10 inches)",
-        "conditional pass 11: rqi > 0.4, qpe < 0, qpf < 0": "Good radar quality, MRMS shows <0 and NBM shows <0"
+      "RQI >= 0.4 and Radar QDP == 0.00": "Radar quality is good and shows no precipitation",
+      "RQI >= 0.4 and 0.00 < Radar QDP <= 0.10": "radar quality is good and shows light precipitation",
+      "RQI >= 0.4 and Radar QDP > 0.10": "Radar quality is good and shows moderate/heavy precipitation",
+      "RQI >= 0.4, Radar QDP < 0.00, NBM QPF < 0.00": "Radar quality is good; NBM and radar showing <0" ,
+      "RQI >= 0.4, Radar QDP < 0.00, 0.00 <= NBM QPF <= 0.20":"Radar quality is good but Radar shows <0 and NBM shows precip",
+      "RQI >= 0.4, Radar QDP < 0.00, NBM QPF > 0.20": "Radar quality is good but Radar shows  <0 and NBM >0.2",
+      "RQI < 0.4, NBM QPF < 0.00, and Radar QDP < 0.00" : "Radar quality is poor, but both radar and NBM show <0",
+      "RQI < 0.4, and (NBM QPF > 0.20 or Radar QDP > 0.20)" : "Radar quality is poor, but either radar or NBM show moderate/heavy precipitation",
+      "RQI < 0.4, (NBM QPF/Radar QDP not > 0.00), and NBM QPF < 0.00" : "Radar quality is poor, and neither radar nor NBM show precipitation",
+      "RQI < 0.4, (NBM QPF/Radar QDP not > 0.20), and 0.00 <= NBM QPF <= 0.20" : "Radar quality is poor, NBM and radar don't agree",
+      "RQI < 0.4, no specific non-zero QPF/QDP condition met." : "Radar quality is poor, and NBM and radar don't meet necessary conditions",
+      "No conditions met in decision tree." : "No conditions met in decision tree.",
+      "pass": "Passed outlier equation checks",
+      "gauge too low": "Gauge failed QC because it was significantly lower than radar/model estimates.",
+      "gauge too high": "Gauge failed QC because it was significantly higher than radar/model estimates.",
+      "conditional pass 10: rqi < 0.4, 0 <= qpf <= 0.10, qpe <= 0.10":"Poor radar quality, light QPF",
+      "conditional pass 11: rqi < 0.4, qpf < 0 and qpe < 0": "Poor radar quality, NBM and radar show <0",
+      "conditional pass 11: rqi < 0.4, qpe < 0, qpf < 0": "Poor radar quality, NBM and radar show <0",
+      "winter imapcts: rqi < 0.4, qpe or qpf > 0.10":"Poor radar quality, either radar or NBM show QPE > 0.10",
+      "winter imapcts: rqi > 0.4, qpe > 0.10": "Good radar quality, MRMS shows QPE > 0.10",
+      "conditional pass 10: rqi > 0.4, 0 <= qpe <= 0.10": "Good radar quality, MRMS has light QPE (0 to 0.10 inches)",
+      "pass 0: rqi > 0.4, qpe = 0": "Passed QC: Good radar quality and MRMS shows no precipitation",
+      "winter imapcts: rqi > 0.4, qpe < 0, qpf > 0.10": "Good radar quality, MRMS shows <0 but NBM shows >0.10",
+      "conditional pass 10: rqi > 0.4, qpe < 0, 0 <= qpf <= 0.10":"Good radar quality, MRMS shows <0 but NBM has light QPF (0 to 0.10 inches)",
+      "conditional pass 11: rqi > 0.4, qpe < 0, qpf < 0": "Good radar quality, MRMS shows <0 and NBM shows <0",
     };
-
-    // --- Cached Base Styles (Memory Optimization) ---
-    const stylesCache = {
-        green: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'green' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        orange: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'orange' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        red: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'red' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        gray: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'gray' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) })
-    };   
-
     // =================================================
 
     // --- Layers ---
     const weatherImageGroup = new ol.layer.Group({ zIndex: 10 });
-    const imergGroup = new ol.layer.Group({ zIndex: 11 }); 
+    const imergGroup = new ol.layer.Group({ zIndex: 11 }); // Satellite dynamic group
     
     // Forecast Groups Polygon Layer
     const fGroupLayer = new ol.layer.Vector({
         source: new ol.source.Vector({
             url: 'CBRFC_FGroups.json',
-            format: new ol.format.GeoJSON() 
+            format: new ol.format.GeoJSON() // OpenLayers reads the file automatically
         }),
-        zIndex: 15, 
+        zIndex: 15, // Sandwich: Above grids (10), below stations (20)
         style: new ol.style.Style({
-            stroke: new ol.style.Stroke({ color: '#444444', width: 1.2 }),
-            fill: new ol.style.Fill({ color: 'rgba(0, 0, 0, 0)' }) 
+            stroke: new ol.style.Stroke({
+                color: '#444444', // Dark grey
+                width: 1.2        // Thin line
+            }),
+            fill: new ol.style.Fill({
+                color: 'rgba(0, 0, 0, 0)' // Completely transparent fill
+            })
         })
     });
 
-    const stationSource = new ol.source.Vector();
+    function formatToYYYMMDD(date){
+        const yyyy = date.getFullYear();
+        const mm = String(date.getMonth() + 1).padStart(2, '0');
+        const dd = String(date.getDate()).padStart(2, '0');
+        return `${yyyy}${mm}${dd}`;
+    }
 
-    // The Optimized Style Function
+    const stationSource = new ol.source.Vector();
+    // Define station layer with VALUE-BASED styling
     const stationLayer = new ol.layer.Vector({ 
         source: stationSource, 
         zIndex: 20,
@@ -252,6 +254,10 @@
             let val = obs.ob !== undefined ? obs.ob : null;
             if (typeof val === 'string') val = parseFloat(val);
 
+            // --- HIDE MISSING VALUES BY DEFAULT ---
+            const showMiss = document.getElementById('chk-miss').checked;
+            if (val === null && !showMiss) return null;
+
             const minVal = parseFloat(document.getElementById('filter-min').value);
             const maxVal = parseFloat(document.getElementById('filter-max').value);
             
@@ -259,50 +265,60 @@
             if (!isNaN(minVal) && val < minVal) return null;
             if (!isNaN(maxVal) && val > maxVal) return null;
 
-            // --- Determine Color ---
+            // --- Determine Color Based on Flag (QC Status) ---
             const flag = obs.flag !== undefined ? obs.flag : obs.ob_flag;
-            let baseDotStyle = null;
+            let color = null;
+            let textColor = '#fff';
 
-            if (flag === null && document.getElementById('chk-miss').checked) baseDotStyle = stylesCache.gray;
-            else if (flag <= 1 && document.getElementById('chk-pass').checked) baseDotStyle = stylesCache.green;
-            else if (flag > 1 && flag <= 31 && document.getElementById('chk-suspect').checked) baseDotStyle = stylesCache.orange;
-            else if (flag > 31 && document.getElementById('chk-bad').checked) baseDotStyle = stylesCache.red;
+            // Check QC status filters
+            if (flag === null) {
+                if (!document.getElementById('chk-miss').checked) return null;
+                color = '#999999'; // Gray for missing
+            } else if (flag <= 1) {
+                if (!document.getElementById('chk-pass').checked) return null;
+                color = '#228B22'; // Forest green for pass
+            } else if (flag > 1 && flag <= 31) {
+                if (!document.getElementById('chk-suspect').checked) return null;
+                color = '#DC143C'; // Crimson red  for suspect
+            } else if (flag > 31) {
+                if (!document.getElementById('chk-bad').checked) return null;
+                color = '#DC143C'; // Crimson red for bad
+            }
 
-            if (!baseDotStyle) return null; 
+            if (!color) return null;
 
-            // --- Label Logic ---
-            const showLabelId = document.getElementById('chk-label-id').checked;
-            const showLabelVal = document.getElementById('chk-label-val').checked;
+            // --- Build display text ---
+            const displayVal = val !== null ? val.toFixed(2) : 'M';
+            const showStationId = document.getElementById('chk-label-id').checked;
             
-            if (!showLabelId && !showLabelVal) return baseDotStyle; 
+            let textContent = displayVal;
+            if (showStationId) {
+                textContent = props.id + '\n' + displayVal;
+            }
 
-            let labelParts = [];
-            if (showLabelId) labelParts.push(props.id);
-            if (showLabelVal) labelParts.push(val !== null ? val : 'N/A');
-
-            const textStyle = new ol.style.Style({
+            // Create style with value as centered text
+            return new ol.style.Style({
                 text: new ol.style.Text({
-                    text: labelParts.join('\n'),
-                    font: 'bold 12px "Segoe UI", sans-serif',
-                    fill: new ol.style.Fill({ color: '#fff' }),
-                    stroke: new ol.style.Stroke({ color: '#000', width: 3 }), 
-                    offsetY: 8,            
-                    textBaseline: 'top',   
-                    textAlign: 'center'
+                    text: textContent,
+                    font: 'bold 14px "Segoe UI", sans-serif',
+                    fill: new ol.style.Fill({ color: textColor }),
+                    stroke: new ol.style.Stroke({ color: color, width: 4 }), 
+                    offsetY: 0,            
+                    textBaseline: 'middle',   
+                    textAlign: 'center',
+                    padding: [2, 4, 2, 4]
                 })
             });
-
-            // Render dot + text
-            return [baseDotStyle, textStyle];
         }
     });
     
     // --- Overlay ---
     const container = document.getElementById('popup');
     const content = document.getElementById('popup-content');
+    // Using an offset so the popup doesn't block the actual dot you are hovering over
     const overlay = new ol.Overlay({ 
         element: container, 
-        autoPan: false, 
+        autoPan: false, // Turned off autoPan so hovering doesn't jerk the screen around
         offset: [0, -10] 
     });
 
@@ -320,27 +336,18 @@
         view: new ol.View({ center: ol.proj.fromLonLat([-111.5, 39.0]), zoom: 6 })
     });
 
-    // --- State Variables ---
     let appState = { manifest: null, timeKeys: [], currentIndex: 0 };
-    let updateTimeout = null; 
 
-    // --- Helpers ---
-    function formatToYYYMMDD(date){
-        const yyyy = date.getFullYear();
-        const mm = String(date.getMonth() + 1).padStart(2, '0');
-        const dd = String(date.getDate()).padStart(2, '0');
-        return `${yyyy}${mm}${dd}`;
-    }
-
+    // --- HELPER: Create IMERG Tile Layer ---
     function createImergLayer(timeIsoStr) {
-        const conusExtent4326 = [-128.0, 24.0, -100.0, 50.0]; 
-        const conusExtentMap = ol.proj.transformExtent(conusExtent4326, 'EPSG:4326', PROJ_MAP);
+    const conusExtent4326 = [-128.0, 24.0, -100.0, 50.0]; 
+    const conusExtentMap = ol.proj.transformExtent(conusExtent4326, 'EPSG:4326', PROJ_MAP);
 
-        return new ol.layer.Tile({
-            extent: conusExtentMap, 
-            opacity: 0.6, 
-            zIndex: 12, // Keeps IMERG above grids
-            source: new ol.source.WMTS({
+    return new ol.layer.Tile({
+        extent: conusExtentMap, 
+        opacity: 0.6, 
+        zIndex: 12, // <--- ADD THIS: Keeps IMERG above NBM (2) and MRMS (1)
+        source: new ol.source.WMTS({
                 url: `https://gibs-{a-c}.earthdata.nasa.gov/wmts/epsg4326/best/wmts.cgi?TIME=${timeIsoStr}`,
                 layer: 'IMERG_Precipitation_Rate_30min',
                 format: 'image/png',
@@ -360,40 +367,27 @@
         });
     }
 
+    // --- HELPER: Display the 12z to 12z window ---
     function updateHydroDayLabel(yyyymmdd) {
+        // Parse the string "20260222"
         const year = parseInt(yyyymmdd.substring(0,4));
-        const month = parseInt(yyyymmdd.substring(4,6)) - 1; 
+        const month = parseInt(yyyymmdd.substring(4,6)) - 1; // JS months are 0-indexed
         const day = parseInt(yyyymmdd.substring(6,8));
 
+        // Create the End Date and Start Date (subtract 1 day)
         const endDate = new Date(year, month, day);
         const startDate = new Date(year, month, day - 1); 
 
+        // Format to "Feb 21"
         const fmt = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
         
         document.getElementById('hydro-day-label').innerText = 
             `Valid: ${fmt(startDate)} 12Z \u2192 ${fmt(endDate)} 12Z`;
     }
 
-    function getVal(obs, keys) {
-        for (let k of keys) {
-            if (obs[k] !== undefined && obs[k] !== null) return obs[k];
-        }
-        return null; 
-    }
-
-    function formatTime(isoStr) {
-        // Assume missing Z means it's already UTC data
-        const safeStr = isoStr.includes('Z') ? isoStr : isoStr + 'Z';
-        const d = new Date(safeStr);
-        return d.toLocaleString('en-US', { 
-            month: 'short', day: 'numeric', 
-            hour: '2-digit', minute: '2-digit', 
-            timeZone: 'UTC', hour12: false 
-        }) + 'Z';
-    }
-
     // --- DYNAMIC DATA LOADING ---
     function loadDate(yyyymmdd) {
+        // Instantly update the UI to show the 24-hour window
         updateHydroDayLabel(yyyymmdd); 
         
         const url = `map_data_${yyyymmdd}.json`;
@@ -423,13 +417,15 @@
     function initApp(data) {
         appState.manifest = data;
         
+        // Sort Chronologically by start_time
         appState.timeKeys = Object.keys(data.assets).sort((a, b) => {
             const timeA = new Date(data.assets[a].start_time).getTime();
             const timeB = new Date(data.assets[b].start_time).getTime();
-            return timeA - timeB; 
+            return timeA - timeB; // Sorts from oldest to newest
         });
         
         appState.currentIndex = 0; 
+
         stationSource.clear();
 
         const features = new ol.format.GeoJSON().readFeatures(data.stations, {
@@ -445,110 +441,93 @@
         if (appState.timeKeys.length) updateMapState();
     }
 
-    // --- CORE MAP LOGIC (Optimized) ---
-    function updateMapState() {
-        if (!appState.timeKeys.length) return; 
+    // --- EVENT LISTENERS ---
+    document.getElementById('btn-prev').onclick = () => changeTime(-1);
+    document.getElementById('btn-next').onclick = () => changeTime(1);
+    
+    document.querySelectorAll('input[type=checkbox], input[type=number]').forEach(el => {
+        el.addEventListener('change', updateMapState);
+    });
 
-        // Debounce to prevent UI lockup when clicking fast
-        if (updateTimeout) clearTimeout(updateTimeout);
+    const datePicker = document.getElementById('date-picker');
+    datePicker.addEventListener('change', (e) => {
+        if (!e.target.value) return; 
+        const yyyymmdd = e.target.value.replace(/-/g, '');
+        const url = new URL(window.location);
+        url.searchParams.set('date', yyyymmdd);
+        window.history.pushState({}, '', url);
+        loadDate(yyyymmdd);
+    });
 
-        updateTimeout = setTimeout(() => {
-            const key = appState.timeKeys[appState.currentIndex];
-            const asset = appState.manifest.assets[key];
+    // --- INITIALIZATION ---
+    const urlParams = new URLSearchParams(window.location.search);
+    let initialDate = urlParams.get('date') || formatToYYYMMDD(new Date()); 
+    
+    const formattedInput = `${initialDate.substring(0,4)}-${initialDate.substring(4,6)}-${initialDate.substring(6,8)}`;
+    datePicker.value = formattedInput;
+    loadDate(initialDate);
 
-            const startPretty = formatTime(asset.start_time);
-            const endPretty = formatTime(asset.end_time);
-            
-            document.getElementById('time-label').innerHTML = 
-                `${asset.label}<br>` + 
-                `<span style="font-size: 11px; color: #555; font-weight: normal;">${startPretty} to ${endPretty}</span>`;
-            
-            checkAdjacentDays();
-            
-            // --- Cache & Toggle Grids (MRMS & NBM) ---
-            if (weatherImageGroup.get('timeKey') !== key) {
-                weatherImageGroup.getLayers().clear();
-                weatherImageGroup.set('timeKey', key);
+    // --- SEARCH LOGIC ---
+    function searchStation() {
+        const rawInput = document.getElementById('search-input').value.trim().toUpperCase();
+        const errorText = document.getElementById('search-error');
+        errorText.style.display = 'none';
 
-                const addLayer = (href, typeStr, z) => {
-                    if (!href) return;
-                    const meta = appState.manifest.spatial_metadata[typeStr];
-                    const extent = ol.proj.transformExtent(meta.extent, meta.projection, PROJ_MAP);
-                    const layer = new ol.layer.Image({
-                        opacity: 0.7, zIndex: z,
-                        source: new ol.source.ImageStatic({
-                            url: `${BASE_IMAGE_URL}${href}`, imageExtent: extent, projection: PROJ_MAP
-                        })
-                    });
-                    layer.set('id', typeStr); 
-                    weatherImageGroup.getLayers().push(layer);
-                };
-                addLayer(asset.mrms_href, 'mrms', 1);
-                addLayer(asset.nbm_href, 'nbm', 2);
+        if (!rawInput) return;
+
+        // Take only the first 4 characters of the input
+        const searchPrefix = rawInput.substring(0, 4);
+
+        let foundFeature = null;
+        const features = stationSource.getFeatures();
+        
+        for (let f of features) {
+            if (f.getProperties().id.toUpperCase().startsWith(searchPrefix)) {
+                foundFeature = f;
+                break;
             }
+        }
 
-            // Show/Hide grids instead of deleting them
-            weatherImageGroup.getLayers().forEach(layer => {
-                const id = layer.get('id');
-                if (id) {
-                    layer.setVisible(document.getElementById(`chk-${id}`).checked);
-                }
+        if (foundFeature) {
+            const coord = foundFeature.getGeometry().getCoordinates();
+            
+            map.getView().animate({
+                center: coord,
+                zoom: 11,
+                duration: 800
             });
 
-            // --- Cache & Toggle IMERG ---
-            const isImergChecked = document.getElementById('chk-imerg').checked;
-            imergGroup.setVisible(isImergChecked); 
-
-            if (isImergChecked && imergGroup.get('timeKey') !== key) {
-                imergGroup.getLayers().clear();
-                imergGroup.set('timeKey', key); 
-
-                // Timezone Bug Fix: Force UTC Parsing
-                let startStr = asset.start_time;
-                let endStr = asset.end_time;
-                if (!startStr.includes('Z')) startStr += 'Z';
-                if (!endStr.includes('Z')) endStr += 'Z';
-
-                let currentDt = new Date(startStr);
-                const endDt = new Date(endStr);
-
-                while (currentDt < endDt) {
-                    let imergTime = new Date(currentDt);
-                    imergTime.setUTCMinutes(30);
-
-                    const timeIsoStr = imergTime.toISOString().replace(/\.\d{3}Z$/, 'Z');
-                    imergGroup.getLayers().push(createImergLayer(timeIsoStr));
-                    
-                    currentDt.setUTCHours(currentDt.getUTCHours() + 1);
-                }
-            }
-
-            // --- Stations ---
-            // Trigger the Style Cache for all features instantly
-            stationLayer.changed(); 
-
-            overlay.setPosition(undefined);
-
-        }, 50);
+            buildAndShowPopup(foundFeature, coord);
+            
+        } else {
+            errorText.style.display = 'block';
+        }
     }
 
-    // --- TIME NAVIGATION ---
+    document.getElementById('btn-search').onclick = searchStation;
+    // Allow pressing 'Enter' in the search box
+    document.getElementById('search-input').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') searchStation();
+    });
+
     async function changeTime(dir) {
         const nextIndex = appState.currentIndex + dir;
 
+        // normal nav within curernt day
         if (nextIndex >= 0 && nextIndex < appState.timeKeys.length) {
             appState.currentIndex = nextIndex;
             updateMapState();
             return;
         }
 
+        // 2. We've reached the bounds, try to jump dates
         const currentDateStr = appState.manifest.date; 
         const year = parseInt(currentDateStr.substring(0, 4));
         const month = parseInt(currentDateStr.substring(4, 6)) - 1;
         const day = parseInt(currentDateStr.substring(6, 8));
 
         const dateObj = new Date(year, month, day);
-        dateObj.setDate(dateObj.getDate() + dir); 
+        dateObj.setDate(dateObj.getDate() + dir); // Add or subtract one day
         
         const newDateStr = formatToYYYMMDD(dateObj);
         const url = `map_data_${newDateStr}.json`;
@@ -558,20 +537,26 @@
             if (!response.ok) throw new Error("File missing");
             const newData = await response.json();
 
+            // Update the browser URL and Date Picker to match the new day
             const webUrl = new URL(window.location);
             webUrl.searchParams.set('date', newDateStr);
             window.history.pushState({}, '', webUrl);
             datePicker.value = `${newDateStr.substring(0,4)}-${newDateStr.substring(4,6)}-${newDateStr.substring(6,8)}`;
 
+            // Initialize the new day's data
             initApp(newData);
+            
+            // If we went forward, start at index 0. If backward, start at the end.
             appState.currentIndex = (dir === 1) ? 0 : appState.timeKeys.length - 1;
             updateMapState();
             
         } catch (e) {
             console.warn(`No adjacent file found for ${newDateStr}`);
+            // Keep the button disabled or show a subtle hint
         }
     }
 
+    // --- Helper to check if adjacent days exist for button styling ---
     async function checkAdjacentDays() {
         const currentDateStr = appState.manifest.date;
         const year = parseInt(currentDateStr.substring(0, 4));
@@ -594,36 +579,86 @@
         document.getElementById('btn-next').disabled = (appState.currentIndex === appState.timeKeys.length - 1 && !hasNextDay);
     }    
 
-    // --- SEARCH LOGIC ---
-    function searchStation() {
-        const rawInput = document.getElementById('search-input').value.trim().toUpperCase();
-        const errorText = document.getElementById('search-error');
-        errorText.style.display = 'none';
+    // --- CORE MAP LOGIC ---
+    function getVal(obs, keys) {
+        for (let k of keys) {
+            if (obs[k] !== undefined && obs[k] !== null) return obs[k];
+        }
+        return null; 
+    }
 
-        if (!rawInput) return;
+    function formatTime(isoStr) {
+        const d = new Date(isoStr);
+        return d.toLocaleString('en-US', { 
+            month: 'short', day: 'numeric', 
+            hour: '2-digit', minute: '2-digit', 
+            timeZone: 'UTC', hour12: false 
+        }) + 'Z';
+    }
 
-        const searchPrefix = rawInput.substring(0, 4);
-        let foundFeature = null;
-        const features = stationSource.getFeatures();
+    function updateMapState() {
+        if (!appState.timeKeys.length) return; 
+
+        const key = appState.timeKeys[appState.currentIndex];
+        const asset = appState.manifest.assets[key];
+
+        const startPretty = formatTime(asset.start_time);
+        const endPretty = formatTime(asset.end_time);
         
-        for (let f of features) {
-            if (f.getProperties().id.toUpperCase().startsWith(searchPrefix)) {
-                foundFeature = f;
-                break;
+        document.getElementById('time-label').innerHTML = 
+            `${asset.label}<br>` + 
+            `<span style="font-size: 11px; color: #555; font-weight: normal;">${startPretty} to ${endPretty}</span>`;
+        
+        checkAdjacentDays();
+        weatherImageGroup.getLayers().clear();
+        
+        const addLayer = (href, typeStr, z) => {
+            if (!href || !document.getElementById(`chk-${typeStr}`).checked) return;
+            const meta = appState.manifest.spatial_metadata[typeStr];
+            const extent = ol.proj.transformExtent(meta.extent, meta.projection, PROJ_MAP);
+            weatherImageGroup.getLayers().push(new ol.layer.Image({
+                opacity: 0.7, zIndex: z,
+                source: new ol.source.ImageStatic({
+                    url: `${BASE_IMAGE_URL}${href}`, imageExtent: extent, projection: PROJ_MAP
+                })
+            }));
+        };
+        addLayer(asset.mrms_href, 'mrms', 1);
+        addLayer(asset.nbm_href, 'nbm', 2);
+
+        // --- IMERG LOGIC ---
+        const isImergChecked = document.getElementById('chk-imerg').checked;
+        imergGroup.setVisible(isImergChecked);
+
+        if (isImergChecked && imergGroup.get('timeKey') !== key) {
+            imergGroup.getLayers().clear();
+            imergGroup.set('timeKey', key);
+
+            let currentDt = new Date(asset.start_time);
+            const endDt = new Date(asset.end_time);
+
+            while (currentDt < endDt) {
+                let imergTime = new Date(currentDt);
+                imergTime.setUTCMinutes(30);
+
+                const timeIsoStr = imergTime.toISOString().replace(/\.\d{3}Z$/, 'Z');
+                
+                imergGroup.getLayers().push(createImergLayer(timeIsoStr));
+                
+                currentDt.setUTCHours(currentDt.getUTCHours() + 1);
             }
         }
 
-        if (foundFeature) {
-            const coord = foundFeature.getGeometry().getCoordinates();
-            map.getView().animate({ center: coord, zoom: 11, duration: 800 });
-            buildAndShowPopup(foundFeature, coord);
-        } else {
-            errorText.style.display = 'block';
-        }
+        // Trigger style recalculation for all features
+        stationSource.changed();
+        
+        overlay.setPosition(undefined);
     }
 
     // --- HOVER / POPUP LOGIC ---
     function buildAndShowPopup(feature, coordinate) {
+        const style = feature.getStyle();
+        if (!style) return;
 
         const props = feature.getProperties();
         const currentKey = appState.timeKeys[appState.currentIndex];
@@ -644,7 +679,7 @@
         const valNbm = getVal(currentObs, ['nbm', 'nbm_qpf', 'ob_nbm_qpf']);
         const valRqi = getVal(currentObs, ['rqi', 'mrms_rqi', 'ob_mrms_rqi']);
 
-        const fmt = (v) => (v === null || v === undefined) ? "N/A" : v;
+        const fmt = (v) => (v === null || v === undefined) ? "M" : v;
         const fmtNum = (v) => (typeof v === 'number') ? v.toFixed(2) : fmt(v);
 
         let historyHtml = '';
@@ -683,7 +718,7 @@
     }
 
     let currentHoveredFeature = null;
-    let hoverTimeout = null;
+    let hoverAnimFrame = null;
 
     map.on('pointermove', evt => {
         if (evt.dragging) {
@@ -692,62 +727,27 @@
             return;
         }
 
-        clearTimeout(hoverTimeout);
+        if (hoverAnimFrame) {
+            cancelAnimationFrame(hoverAnimFrame);
+        }
 
-        hoverTimeout = setTimeout(()=> {
+        hoverAnimFrame = requestAnimationFrame(() => {
             const feature = map.forEachFeatureAtPixel(evt.pixel, f => f, {
                 layerFilter: (l) => l === stationLayer
             });
 
             map.getTargetElement().style.cursor = feature ? 'pointer' : '';
 
-            if (feature) {
-                if (feature !== currentHoveredFeature) {
-                    currentHoveredFeature = feature;
-                    const coord = feature.getGeometry().getCoordinates();
-                    buildAndShowPopup(feature, coord);
-                }
-            } else {
+            if (feature && feature !== currentHoveredFeature) {
+                currentHoveredFeature = feature;
+                const coord = feature.getGeometry().getCoordinates();
+                buildAndShowPopup(feature, coord);
+            } else if (!feature) {
                 overlay.setPosition(undefined);
                 currentHoveredFeature = null;
             }
-        }, 15);
+        });
     });
-
-    // --- EVENT LISTENERS & INITIALIZATION ---
-    document.getElementById('btn-prev').onclick = () => changeTime(-1);
-    document.getElementById('btn-next').onclick = () => changeTime(1);
-    
-    document.querySelectorAll('input[type=checkbox]').forEach(el => {
-        el.addEventListener('change', updateMapState);
-    });
-
-    document.querySelectorAll('input[type=number]').forEach(el => {
-        el.addEventListener('change', updateMapState);
-    });
-
-    document.getElementById('btn-search').onclick = searchStation;
-    document.getElementById('search-input').addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') searchStation();
-    });
-
-    const datePicker = document.getElementById('date-picker');
-    datePicker.addEventListener('change', (e) => {
-        if (!e.target.value) return; 
-        const yyyymmdd = e.target.value.replace(/-/g, '');
-        const url = new URL(window.location);
-        url.searchParams.set('date', yyyymmdd);
-        window.history.pushState({}, '', url);
-        loadDate(yyyymmdd);
-    });
-
-    const urlParams = new URLSearchParams(window.location.search);
-    let initialDate = urlParams.get('date') || formatToYYYMMDD(new Date()); 
-    const formattedInput = `${initialDate.substring(0,4)}-${initialDate.substring(4,6)}-${initialDate.substring(6,8)}`;
-    datePicker.value = formattedInput;
-    
-    // Kickoff
-    loadDate(initialDate);
 
 </script>
 </body>

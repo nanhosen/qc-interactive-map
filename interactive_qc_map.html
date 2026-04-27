@@ -116,9 +116,8 @@
     </div>
 
     <div id="label-controls" class="panel-box">
-        <h4>Map Labels</h4>
-        <label class="chk-row"><input type="checkbox" id="chk-label-id"> Station ID</label>
-        <label class="chk-row"><input type="checkbox" id="chk-label-val"> Obs Value</label>
+        <h4>Map Display</h4>
+        <label class="chk-row"><input type="checkbox" id="chk-label-id"> Show Station ID</label>
     </div>
 
     <div id="layer-controls" class="panel-box">
@@ -139,7 +138,7 @@
       <label class="chk-row"><input type="checkbox" id="chk-bad" checked> 
           <span class="color-dot" style="background:red;"></span>Bad (>31)
       </label>
-      <label class="chk-row"><input type="checkbox" id="chk-miss" checked> 
+      <label class="chk-row"><input type="checkbox" id="chk-miss"> 
           <span class="color-dot" style="background:gray;"></span>Missing
       </label>
       
@@ -237,73 +236,81 @@
     }
 
     const stationSource = new ol.source.Vector();
-    // 2. Define your layer with a Style Function
-const stationLayer = new ol.layer.Vector({ 
-    source: stationSource, 
-    zIndex: 20,
-    style: function(feature) {
-        const currentKey = appState.timeKeys[appState.currentIndex];
-        if (!currentKey) return null; 
+    // Define station layer with VALUE-BASED styling
+    const stationLayer = new ol.layer.Vector({ 
+        source: stationSource, 
+        zIndex: 20,
+        style: function(feature) {
+            const currentKey = appState.timeKeys[appState.currentIndex];
+            if (!currentKey) return null; 
 
-        const props = feature.getProperties();
-        const obs = props.obs[currentKey] || {};
-        
-        // --- Filter Logic ---
-        const hideFrozen = document.getElementById('chk-frozen').checked;
-        if (hideFrozen && obs.ob_decision_tree === "frozen tipping bucket") return null;
+            const props = feature.getProperties();
+            const obs = props.obs[currentKey] || {};
+            
+            // --- Filter Logic ---
+            const hideFrozen = document.getElementById('chk-frozen').checked;
+            if (hideFrozen && obs.ob_decision_tree === "frozen tipping bucket") return null;
 
-        let val = obs.ob !== undefined ? obs.ob : null;
-        if (typeof val === 'string') val = parseFloat(val);
+            let val = obs.ob !== undefined ? obs.ob : null;
+            if (typeof val === 'string') val = parseFloat(val);
 
-        const minVal = parseFloat(document.getElementById('filter-min').value);
-        const maxVal = parseFloat(document.getElementById('filter-max').value);
-        
-        if (val === null && (!isNaN(minVal) || !isNaN(maxVal))) return null;
-        if (!isNaN(minVal) && val < minVal) return null;
-        if (!isNaN(maxVal) && val > maxVal) return null;
+            // --- HIDE MISSING VALUES BY DEFAULT ---
+            const showMiss = document.getElementById('chk-miss').checked;
+            if (val === null && !showMiss) return null;
 
-        // --- Determine Color ---
-        const flag = obs.flag !== undefined ? obs.flag : obs.ob_flag;
-        let baseDotStyle = null;
+            const minVal = parseFloat(document.getElementById('filter-min').value);
+            const maxVal = parseFloat(document.getElementById('filter-max').value);
+            
+            if (val === null && (!isNaN(minVal) || !isNaN(maxVal))) return null;
+            if (!isNaN(minVal) && val < minVal) return null;
+            if (!isNaN(maxVal) && val > maxVal) return null;
 
-        // Point to the exact memory reference in your cache based on the 4 colors
-        if (flag === null && document.getElementById('chk-miss').checked) baseDotStyle = stylesCache.gray;
-        else if (flag <= 1 && document.getElementById('chk-pass').checked) baseDotStyle = stylesCache.green;
-        else if (flag > 1 && flag <= 31 && document.getElementById('chk-suspect').checked) baseDotStyle = stylesCache.orange;
-        else if (flag > 31 && document.getElementById('chk-bad').checked) baseDotStyle = stylesCache.red;
+            // --- Determine Color Based on Flag (QC Status) ---
+            const flag = obs.flag !== undefined ? obs.flag : obs.ob_flag;
+            let color = null;
+            let textColor = '#fff';
 
-        // If the dot shouldn't be shown based on checkboxes, return null to hide it
-        if (!baseDotStyle) return null; 
+            // Check QC status filters
+            if (flag === null) {
+                if (!document.getElementById('chk-miss').checked) return null;
+                color = '#999999'; // Gray for missing
+            } else if (flag <= 1) {
+                if (!document.getElementById('chk-pass').checked) return null;
+                color = '#228B22'; // Forest green for pass
+            } else if (flag > 1 && flag <= 31) {
+                if (!document.getElementById('chk-suspect').checked) return null;
+                color = '#FF8C00'; // Dark orange for suspect
+            } else if (flag > 31) {
+                if (!document.getElementById('chk-bad').checked) return null;
+                color = '#DC143C'; // Crimson red for bad
+            }
 
-        // --- Label Logic ---
-        const showLabelId = document.getElementById('chk-label-id').checked;
-        const showLabelVal = document.getElementById('chk-label-val').checked;
-        
-        // Fast return: If no labels are needed, just return the cached dot
-        if (!showLabelId && !showLabelVal) return baseDotStyle; 
+            if (!color) return null;
 
-        // Build the text
-        let labelParts = [];
-        if (showLabelId) labelParts.push(props.id);
-        if (showLabelVal) labelParts.push(val !== null ? val : 'N/A');
+            // --- Build display text ---
+            const displayVal = val !== null ? val.toFixed(2) : 'N/A';
+            const showStationId = document.getElementById('chk-label-id').checked;
+            
+            let textContent = displayVal;
+            if (showStationId) {
+                textContent = props.id + '\n' + displayVal;
+            }
 
-        // Create a dedicated style JUST for the text
-        const textStyle = new ol.style.Style({
-            text: new ol.style.Text({
-                text: labelParts.join('\n'),
-                font: 'bold 12px "Segoe UI", sans-serif',
-                fill: new ol.style.Fill({ color: '#fff' }),
-                stroke: new ol.style.Stroke({ color: '#000', width: 3 }), 
-                offsetY: 8,            
-                textBaseline: 'top',   
-                textAlign: 'center'
-            })
-        });
-
-        // RETURN AN ARRAY! OpenLayers will render the cached dot, then render the text on top.
-        return [baseDotStyle, textStyle];
-    }
-});
+            // Create style with value as centered text
+            return new ol.style.Style({
+                text: new ol.style.Text({
+                    text: textContent,
+                    font: 'bold 14px "Segoe UI", sans-serif',
+                    fill: new ol.style.Fill({ color: textColor }),
+                    stroke: new ol.style.Stroke({ color: color, width: 4 }), 
+                    offsetY: 0,            
+                    textBaseline: 'middle',   
+                    textAlign: 'center',
+                    padding: [2, 4, 2, 4]
+                })
+            });
+        }
+    });
     
     // --- Overlay ---
     const container = document.getElementById('popup');
@@ -331,7 +338,6 @@ const stationLayer = new ol.layer.Vector({
 
     let appState = { manifest: null, timeKeys: [], currentIndex: 0 };
 
-    // --- HELPER: Create IMERG Tile Layer ---
     // --- HELPER: Create IMERG Tile Layer ---
     function createImergLayer(timeIsoStr) {
     const conusExtent4326 = [-128.0, 24.0, -100.0, 50.0]; 
@@ -440,18 +446,6 @@ const stationLayer = new ol.layer.Vector({
     document.getElementById('btn-next').onclick = () => changeTime(1);
     
     document.querySelectorAll('input[type=checkbox], input[type=number]').forEach(el => {
-        el.addEventListener('input', updateMapState); 
-        el.addEventListener('change', updateMapState);
-    });
-
-    // Checkboxes update immediately
-    document.querySelectorAll('input[type=checkbox]').forEach(el => {
-        el.addEventListener('change', updateMapState);
-    });
-
-    // Number inputs ONLY update on 'change' (when the user clicks away or hits Enter)
-    // Removing 'input' saves massive main thread blocking while typing.
-    document.querySelectorAll('input[type=number]').forEach(el => {
         el.addEventListener('change', updateMapState);
     });
 
@@ -601,163 +595,70 @@ const stationLayer = new ol.layer.Vector({
             timeZone: 'UTC', hour12: false 
         }) + 'Z';
     }
-   
-    
-   const stylesCache = {
-        green: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'green' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        orange: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'orange' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        red: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'red' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        gray: new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: 'gray' }), stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 }) }) }),
-        hidden: new ol.style.Style(null)
-    };   
-   function updateMapState() {
+
+    function updateMapState() {
         if (!appState.timeKeys.length) return; 
-        setTimeout(()=>{
-            const key = appState.timeKeys[appState.currentIndex];
-            const asset = appState.manifest.assets[key];
 
-            const startPretty = formatTime(asset.start_time);
-            const endPretty = formatTime(asset.end_time);
-            
-            document.getElementById('time-label').innerHTML = 
-                `${asset.label}<br>` + 
-                `<span style="font-size: 11px; color: #555; font-weight: normal;">${startPretty} to ${endPretty}</span>`;
-            
-            checkAdjacentDays();
-            weatherImageGroup.getLayers().clear();
-            
-            const addLayer = (href, typeStr, z) => {
-                if (!href || !document.getElementById(`chk-${typeStr}`).checked) return;
-                const meta = appState.manifest.spatial_metadata[typeStr];
-                const extent = ol.proj.transformExtent(meta.extent, meta.projection, PROJ_MAP);
-                weatherImageGroup.getLayers().push(new ol.layer.Image({
-                    opacity: 0.7, zIndex: z,
-                    source: new ol.source.ImageStatic({
-                        url: `${BASE_IMAGE_URL}${href}`, imageExtent: extent, projection: PROJ_MAP
-                    })
-                }));
-            };
-            addLayer(asset.mrms_href, 'mrms', 1);
-            addLayer(asset.nbm_href, 'nbm', 2);
+        const key = appState.timeKeys[appState.currentIndex];
+        const asset = appState.manifest.assets[key];
 
-            // --- NEW IMERG LOGIC ---
-            const isImergChecked = document.getElementById('chk-imerg').checked;
-            imergGroup.setVisible(isImergChecked); // Simply hide/show the existing group
-
-            // Only rebuild the layers if the time has actually changed
-            if (isImergChecked && imergGroup.get('timeKey') !== key) {
-                imergGroup.getLayers().clear();
-                imergGroup.set('timeKey', key); // Tag the group with the current time key
-
-                let currentDt = new Date(asset.start_time);
-                const endDt = new Date(asset.end_time);
-
-                while (currentDt < endDt) {
-                    let imergTime = new Date(currentDt);
-                    imergTime.setUTCMinutes(30);
-
-                    const timeIsoStr = imergTime.toISOString().replace(/\.\d{3}Z$/, 'Z');
-                    
-                    imergGroup.getLayers().push(createImergLayer(timeIsoStr));
-                    
-                    currentDt.setUTCHours(currentDt.getUTCHours() + 1);
-                }
-            }
-            // --- END IMERG LOGIC ---
-
-            // 3. Station Logic
-            const showPass = document.getElementById('chk-pass').checked;
-            const showSuspect = document.getElementById('chk-suspect').checked;
-            const showBad = document.getElementById('chk-bad').checked;
-            const showMiss = document.getElementById('chk-miss').checked;
-            const hideFrozen = document.getElementById('chk-frozen').checked;
-
-            const minVal = parseFloat(document.getElementById('filter-min').value);
-            const maxVal = parseFloat(document.getElementById('filter-max').value);
-
-            const showLabelId = document.getElementById('chk-label-id').checked;
-            const showLabelVal = document.getElementById('chk-label-val').checked;
-
-            stationSource.getFeatures().forEach(f => {
-                const props = f.getProperties();
-                const obs = (props.obs[key] || {});
-
-                const decisionTree = getVal(obs, ['ob_decision_tree']);
-                if (hideFrozen && decisionTree === "frozen tipping bucket") {
-                    f.setStyle(new ol.style.Style(null)); 
-                    return; 
-                }
-                const flag = getVal(obs, ['flag', 'ob_flag']);
-                
-                let val = getVal(obs, ['ob']);
-                if (typeof val === 'string') val = parseFloat(val); 
-
-                let color = null; 
-                let valueAllowed = true;
-
-                if (val === null) {
-                    if (!isNaN(minVal) || !isNaN(maxVal)) valueAllowed = false;
-                } else {
-                    if (!isNaN(minVal) && val < minVal) valueAllowed = false;
-                    if (!isNaN(maxVal) && val > maxVal) valueAllowed = false;
-                }
-
-                if (valueAllowed) {
-                    if (flag === null) {
-                        if (showMiss) color = 'gray';
-                    } else if (flag <= 1) {
-                        if (showPass) color = 'green';
-                    } else if (flag <= 31) {
-                        if (showSuspect) color = 'orange';
-                    } else {
-                        if (showBad) color = 'red';
-                    }
-                }
-
-                if (color) {
-                    let labelParts = [];
-                    if (showLabelId) labelParts.push(props.id);
-                    if (showLabelVal) labelParts.push(val !== null ? val : 'N/A');
-                    
-                    const labelText = labelParts.join('\n'); 
-
-                    let textStyle = undefined;
-                    if (labelText) {
-                        textStyle = new ol.style.Text({
-                            text: labelText,
-                            font: 'bold 12px "Segoe UI", sans-serif',
-                            fill: new ol.style.Fill({ color: '#fff' }),
-                            stroke: new ol.style.Stroke({ color: '#000', width: 3 }), 
-                            offsetY: 8,            
-                            textBaseline: 'top',   
-                            textAlign: 'center'
-                        });
-                    }
-                    f.setStyle(new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 5,
-                            fill: new ol.style.Fill({ color: color }),
-                            stroke: new ol.style.Stroke({ color: '#fff', width: 1.5 })
-                        }),
-                        text: textStyle 
-                    }));
-                } else {
-                    f.setStyle(new ol.style.Style(null)); 
-                }
-            });
-            
-            overlay.setPosition(undefined);
-
-
-        },0)
-
+        const startPretty = formatTime(asset.start_time);
+        const endPretty = formatTime(asset.end_time);
         
+        document.getElementById('time-label').innerHTML = 
+            `${asset.label}<br>` + 
+            `<span style="font-size: 11px; color: #555; font-weight: normal;">${startPretty} to ${endPretty}</span>`;
+        
+        checkAdjacentDays();
+        weatherImageGroup.getLayers().clear();
+        
+        const addLayer = (href, typeStr, z) => {
+            if (!href || !document.getElementById(`chk-${typeStr}`).checked) return;
+            const meta = appState.manifest.spatial_metadata[typeStr];
+            const extent = ol.proj.transformExtent(meta.extent, meta.projection, PROJ_MAP);
+            weatherImageGroup.getLayers().push(new ol.layer.Image({
+                opacity: 0.7, zIndex: z,
+                source: new ol.source.ImageStatic({
+                    url: `${BASE_IMAGE_URL}${href}`, imageExtent: extent, projection: PROJ_MAP
+                })
+            }));
+        };
+        addLayer(asset.mrms_href, 'mrms', 1);
+        addLayer(asset.nbm_href, 'nbm', 2);
+
+        // --- IMERG LOGIC ---
+        const isImergChecked = document.getElementById('chk-imerg').checked;
+        imergGroup.setVisible(isImergChecked);
+
+        if (isImergChecked && imergGroup.get('timeKey') !== key) {
+            imergGroup.getLayers().clear();
+            imergGroup.set('timeKey', key);
+
+            let currentDt = new Date(asset.start_time);
+            const endDt = new Date(asset.end_time);
+
+            while (currentDt < endDt) {
+                let imergTime = new Date(currentDt);
+                imergTime.setUTCMinutes(30);
+
+                const timeIsoStr = imergTime.toISOString().replace(/\.\d{3}Z$/, 'Z');
+                
+                imergGroup.getLayers().push(createImergLayer(timeIsoStr));
+                
+                currentDt.setUTCHours(currentDt.getUTCHours() + 1);
+            }
+        }
+
+        // Trigger style recalculation for all features
+        stationSource.changed();
+        
+        overlay.setPosition(undefined);
     }
 
     // --- HOVER / POPUP LOGIC ---
     function buildAndShowPopup(feature, coordinate) {
         const style = feature.getStyle();
-        if (!style || (style.getImage && !style.getImage())) return;
+        if (!style) return;
 
         const props = feature.getProperties();
         const currentKey = appState.timeKeys[appState.currentIndex];
@@ -817,7 +718,7 @@ const stationLayer = new ol.layer.Vector({
     }
 
     let currentHoveredFeature = null;
-    let hoverTimeout = null;
+    let hoverAnimFrame = null;
 
     map.on('pointermove', evt => {
         if (evt.dragging) {
@@ -826,30 +727,27 @@ const stationLayer = new ol.layer.Vector({
             return;
         }
 
-        clearTimeout(hoverTimeout)
+        if (hoverAnimFrame) {
+            cancelAnimationFrame(hoverAnimFrame);
+        }
 
-        hoverTimeout = setTimeout(()=> {
+        hoverAnimFrame = requestAnimationFrame(() => {
             const feature = map.forEachFeatureAtPixel(evt.pixel, f => f, {
                 layerFilter: (l) => l === stationLayer
-            })
+            });
 
             map.getTargetElement().style.cursor = feature ? 'pointer' : '';
 
-            if (feature) {
-                if (feature !== currentHoveredFeature) {
-                    currentHoveredFeature = feature;
-                    const coord = feature.getGeometry().getCoordinates();
-                    buildAndShowPopup(feature, coord);
-                }
-            } else {
+            if (feature && feature !== currentHoveredFeature) {
+                currentHoveredFeature = feature;
+                const coord = feature.getGeometry().getCoordinates();
+                buildAndShowPopup(feature, coord);
+            } else if (!feature) {
                 overlay.setPosition(undefined);
                 currentHoveredFeature = null;
             }
-        })
-
-        
-        
-    }, 15);
+        });
+    });
 
 </script>
 </body>

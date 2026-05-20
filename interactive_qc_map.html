@@ -38,7 +38,9 @@
         /* Time Controls */
         #time-controls { display: flex; align-items: center; justify-content: space-between; }
         .display-group { text-align: center; display: flex; flex-direction: column; }
-        #date-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 1px; }
+        /* #date-label { font-size: 16px; font-weight: bold; color: #333; } */
+        #date-label { font-size: 11px; color: #666; text-transform: uppercase; padding-bottom: 2px;}
+        /* #date-label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 1px; } */
         #time-label { font-size: 16px; font-weight: bold; color: #333; }
         
         button.btn {
@@ -133,12 +135,12 @@
           <span class="color-dot" style="background:green;"></span>Pass (&le;1)
       </label>
       <label class="chk-row"><input type="checkbox" id="chk-suspect" checked> 
-          <span class="color-dot" style="background:orange;"></span>Suspect (2-31)
+          <span class="color-dot" style="background:red;"></span>Suspect (2-31)
       </label>
       <label class="chk-row"><input type="checkbox" id="chk-bad" checked> 
           <span class="color-dot" style="background:red;"></span>Bad (>31)
       </label>
-      <label class="chk-row"><input type="checkbox" id="chk-miss" checked> 
+      <label class="chk-row"><input type="checkbox" id="chk-miss"> 
           <span class="color-dot" style="background:gray;"></span>Missing
       </label>
       
@@ -203,6 +205,10 @@
       "winter imapcts: rqi > 0.4, qpe < 0, qpf > 0.10": "Good radar quality, MRMS shows <0 but NBM shows >0.10",
       "conditional pass 10: rqi > 0.4, qpe < 0, 0 <= qpf <= 0.10":"Good radar quality, MRMS shows <0 but NBM has light QPF (0 to 0.10 inches)",
       "conditional pass 11: rqi > 0.4, qpe < 0, qpf < 0": "Good radar quality, MRMS shows <0 and NBM shows <0",
+      "RQI > 0.4, mrms == 0, radar equals 0": "Radar quality is good, MRMS shows no precipitation",
+      "mrms_rqi < 0.4, either model qpf >=0 or radar qpe >=0, below 5 inches":"Radar quality is poor. Either NBM or radar show precipitation, but values are below 5 inches",
+      "RQI < 0.4, model qpf ==0, radar qpf !<0":"Radar quality is poor, NBM shows no precipitation, but radar shows some precipitation",
+      "gauge_value > w_max":"Gauge value exceeds maximum expected value based on radar/model estimates",
     };
     // =================================================
 
@@ -254,6 +260,10 @@
             let val = obs.ob !== undefined ? obs.ob : null;
             if (typeof val === 'string') val = parseFloat(val);
 
+            // --- HIDE MISSING VALUES BY DEFAULT ---
+            const showMiss = document.getElementById('chk-miss').checked;
+            if (val === null && !showMiss) return null;
+
             const minVal = parseFloat(document.getElementById('filter-min').value);
             const maxVal = parseFloat(document.getElementById('filter-max').value);
             
@@ -275,7 +285,7 @@
                 color = '#228B22'; // Forest green for pass
             } else if (flag > 1 && flag <= 31) {
                 if (!document.getElementById('chk-suspect').checked) return null;
-                color = '#FF8C00'; // Dark orange for suspect
+                color = '#DC143C'; // Crimson red  for suspect
             } else if (flag > 31) {
                 if (!document.getElementById('chk-bad').checked) return null;
                 color = '#DC143C'; // Crimson red for bad
@@ -284,7 +294,7 @@
             if (!color) return null;
 
             // --- Build display text ---
-            const displayVal = val !== null ? val.toFixed(2) : 'N/A';
+            const displayVal = val !== null ? val.toFixed(2) : 'M';
             const showStationId = document.getElementById('chk-label-id').checked;
             
             let textContent = displayVal;
@@ -332,7 +342,12 @@
         view: new ol.View({ center: ol.proj.fromLonLat([-111.5, 39.0]), zoom: 6 })
     });
 
-    let appState = { manifest: null, timeKeys: [], currentIndex: 0 };
+    let appState = { 
+        manifest: null, 
+        timeKeys: [], 
+        currentIndex: 0,
+        cachedManifests: {}  // ← NEW: Store adjacent day data
+    };
 
     // --- HELPER: Create IMERG Tile Layer ---
     function createImergLayer(timeIsoStr) {
@@ -409,6 +424,33 @@
                 document.getElementById('date-error').style.display = 'block';
             });
     }
+    async function preloadAdjacentDays(currentDateStr) {
+        const year = parseInt(currentDateStr.substring(0, 4));
+        const month = parseInt(currentDateStr.substring(4, 6)) - 1;
+        const day = parseInt(currentDateStr.substring(6, 8));
+
+        const preload = async (offset) => {
+            const d = new Date(year, month, day);
+            d.setDate(d.getDate() + offset);
+            const dateStr = formatToYYYMMDD(d);
+            
+            if (appState.cachedManifests[dateStr]) return; // Already cached
+            
+            try {
+                const response = await fetch(`map_data_${dateStr}.json`);
+                if (response.ok) {
+                    const data = await response.json();
+                    appState.cachedManifests[dateStr] = data;
+                }
+            } catch (e) {
+                console.log(`Could not preload ${dateStr}`);
+            }
+        };
+
+        // Preload previous and next day
+        preload(-1);
+        preload(1);
+    }
 
     function initApp(data) {
         appState.manifest = data;
@@ -428,13 +470,24 @@
             dataProjection: 'EPSG:4326', featureProjection: PROJ_MAP
         });
         stationSource.addFeatures(features);
+// nanette tge date  you want to change  is here
+        const key = appState.timeKeys[appState.currentIndex];
+        const asset = appState.manifest.assets[key];
 
+        const startPretty = formatTime(asset.start_time);
+        const endPretty = formatTime(asset.end_time);
+
+        const startDt = new Date(asset.start_time);
+        const endDt = new Date(asset.end_time);
+        const dateStr = startDt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
         const d = data.date;
+        const newPrettyDate = `<span style="font-size: 11px; color: #555; font-weight: normal;">${startPretty} to ${endPretty}</span>`;
         const prettyDate = new Date(d.substring(0,4), parseInt(d.substring(4,6))-1, d.substring(6,8))
             .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        document.getElementById('date-label').innerText = prettyDate;
+        document.getElementById('date-label').innerHTML = newPrettyDate;
 
         if (appState.timeKeys.length) updateMapState();
+        preloadAdjacentDays(data.date);
     }
 
     // --- EVENT LISTENERS ---
@@ -600,7 +653,12 @@
 
         const startPretty = formatTime(asset.start_time);
         const endPretty = formatTime(asset.end_time);
-        
+
+        const startDt = new Date(asset.start_time);
+        const endDt = new Date(asset.end_time);
+        const dateStr = startDt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+        // nanette the time you really want is here
         document.getElementById('time-label').innerHTML = 
             `${asset.label}<br>` + 
             `<span style="font-size: 11px; color: #555; font-weight: normal;">${startPretty} to ${endPretty}</span>`;
@@ -653,65 +711,128 @@
 
     // --- HOVER / POPUP LOGIC ---
     function buildAndShowPopup(feature, coordinate) {
-        const style = feature.getStyle();
-        if (!style) return;
+        
 
         const props = feature.getProperties();
         const currentKey = appState.timeKeys[appState.currentIndex];
-        const currentObs = props.obs[currentKey] || {};
-        
-        const valOb = getVal(currentObs, ['ob']);
-        const valFlag = getVal(currentObs, ['flag', 'ob_flag']);
-        
-        const rawReason = getVal(currentObs, ['reason', 'ob_reason']);
-        let valReason = rawReason; 
-
-        if (rawReason) {
-            const cleanReason = rawReason.trim(); 
-            valReason = text_descriptions[cleanReason] || cleanReason;
+        if (!currentKey || !props.obs || !props.obs[currentKey]) {
+            return;
         }
-        const valAlgo = getVal(currentObs, ['algo', 'decision_tree', 'ob_decision_tree']);
-        const valMrms = getVal(currentObs, ['mrms', 'mrms_qpe', 'ob_mrms_qpe']);
-        const valNbm = getVal(currentObs, ['nbm', 'nbm_qpf', 'ob_nbm_qpf']);
-        const valRqi = getVal(currentObs, ['rqi', 'mrms_rqi', 'ob_mrms_rqi']);
 
-        const fmt = (v) => (v === null || v === undefined) ? "N/A" : v;
+        const fmt = (v) => (v === null || v === undefined) ? "M" : v;
         const fmtNum = (v) => (typeof v === 'number') ? v.toFixed(2) : fmt(v);
 
+
+
         let historyHtml = '';
-        appState.timeKeys.forEach(tKey => {
-            const historicalObs = props.obs[tKey] || {};
-            const historicalVal = getVal(historicalObs, ['ob']);
-            const timeLabel = appState.manifest.assets[tKey].label; 
-            
-            const isCurrent = (tKey === currentKey);
-            const rowStyle = isCurrent ? 'background: #f0f8ff; font-weight: bold; border-left: 3px solid #0078d4; padding-left: 5px;' : 'padding-left: 8px; color: #555;';
 
-            historyHtml += `
-                <div class="popup-row" style="margin-bottom: 2px; ${rowStyle}">
-                    <span>${timeLabel}:</span> 
-                    <span>${fmt(historicalVal)}</span>
-                </div>
-            `;
+        const allTimeKeys = [] 
+        const currentDateStr = appState.manifest.date
+        const prevDate = new Date(
+            parseInt(currentDateStr.substring(0,4)),
+            parseInt(currentDateStr.substring(4,6)) - 1,
+            parseInt(currentDateStr.substring(6,8)) - 1
+        );
+        const prevDateStr = formatToYYYMMDD(prevDate);
+        if (appState.cachedManifests[prevDateStr]) {
+        const prevManifest = appState.cachedManifests[prevDateStr];
+        const prevKeys = Object.keys(prevManifest.assets).sort((a, b) => {
+            const timeA = new Date(prevManifest.assets[a].start_time).getTime();
+            const timeB = new Date(prevManifest.assets[b].start_time).getTime();
+            return timeA - timeB;
         });
-
-        content.innerHTML = `
-            <div class="popup-header">${props.id} <small>(${fmt(props.elev)}ft)</small></div>
-            <div class="popup-row"><strong>Value:</strong> <span>${fmt(valOb)}</span></div>
-            <div class="popup-row"><strong>Flag:</strong> <span>${fmt(valFlag)}</span></div>
-            <div class="popup-row"><strong>Reason:</strong> <span>${fmt(valReason)}</span></div>
-            <hr>
-            <div class="popup-row"><strong>Method:</strong> <span>${fmt(valAlgo)}</span></div>
-            <div class="popup-row"><strong>MRMS (Obs):</strong> <span>${fmtNum(valMrms)}</span></div>
-            <div class="popup-row"><strong>NBM (Fcst):</strong> <span>${fmtNum(valNbm)}</span></div>
-            <div class="popup-row"><strong>RQI:</strong> <span>${fmtNum(valRqi)}</span></div>
-            <hr>
-            <div style="font-weight: bold; margin-bottom: 5px; color: #333;">24-Hr Timeline:</div>
-            ${historyHtml}
-        `;
-        
-        overlay.setPosition(coordinate);
+        prevKeys.forEach(k => {
+            allTimeKeys.push({ key: k, manifest: prevManifest, isCurrentDay: false });
+        });
     }
+    
+    // Add current day's times
+    appState.timeKeys.forEach(tKey => {
+        allTimeKeys.push({ key: tKey, manifest: appState.manifest, isCurrentDay: true });
+    });
+    
+    // Add next day's times
+    const nextDate = new Date(
+        parseInt(currentDateStr.substring(0,4)),
+        parseInt(currentDateStr.substring(4,6)) - 1,
+        parseInt(currentDateStr.substring(6,8)) + 1
+    );
+    const nextDateStr = formatToYYYMMDD(nextDate);
+    if (appState.cachedManifests[nextDateStr]) {
+        const nextManifest = appState.cachedManifests[nextDateStr];
+        const nextKeys = Object.keys(nextManifest.assets).sort((a, b) => {
+            const timeA = new Date(nextManifest.assets[a].start_time).getTime();
+            const timeB = new Date(nextManifest.assets[b].start_time).getTime();
+            return timeA - timeB;
+        });
+        nextKeys.forEach(k => {
+            allTimeKeys.push({ key: k, manifest: nextManifest, isCurrentDay: false });
+        });
+    }
+    
+    // Build HTML with all three days
+    allTimeKeys.forEach(({ key, manifest, isCurrentDay }) => {
+        const obs = props.obs[key] || {};
+        const historicalVal = getVal(obs, ['ob']);
+        const timeLabel = manifest.assets[key].label;
+        
+        // NEW: Extract and format the date from the manifest
+        const manifestDate = manifest.date;
+        const year = manifestDate.substring(0,4);
+        const month = manifestDate.substring(4,6);
+        const day = manifestDate.substring(6,8);
+        const dateObj = new Date(year, parseInt(month) - 1, day);
+        const dateStr = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        
+        const isCurrent = (key === currentKey && isCurrentDay);
+        const rowStyle = isCurrent 
+            ? 'background: #f0f8ff; font-weight: bold; border-left: 3px solid #0078d4; padding-left: 5px;' 
+            : 'padding-left: 8px; color: #555;';
+
+        historyHtml += `
+            <div class="popup-row" style="margin-bottom: 2px; ${rowStyle}">
+                <span>${dateStr} ${timeLabel}:</span> 
+                <span>${fmt(historicalVal)}</span>
+            </div>
+        `;
+    });
+
+    
+    
+    const currentObs = props.obs[currentKey] || {};
+    const valOb = getVal(currentObs, ['ob']);
+    const valFlag = getVal(currentObs, ['flag', 'ob_flag']);
+    const rawReason = getVal(currentObs, ['reason', 'ob_reason']);
+    let valReason = rawReason;
+    if (rawReason) {
+        const cleanReason = rawReason.trim();
+        valReason = text_descriptions[cleanReason] || cleanReason;
+        if (!text_descriptions[cleanReason]){
+            console.warn(`No description found for reason: "${cleanReason}"`);
+        }
+    }
+    const valAlgo = getVal(currentObs, ['algo', 'decision_tree', 'ob_decision_tree']);
+    const valMrms = getVal(currentObs, ['mrms', 'mrms_qpe', 'ob_mrms_qpe']);
+    const valNbm = getVal(currentObs, ['nbm', 'nbm_qpf', 'ob_nbm_qpf']);
+    const valRqi = getVal(currentObs, ['rqi', 'mrms_rqi', 'ob_mrms_rqi']);
+
+    content.innerHTML = `
+        <div class="popup-header">${props.id} <small>(${fmt(props.elev)}ft)</small></div>
+        <div class="popup-row"><strong>Value:</strong> <span>${fmt(valOb)}</span></div>
+        <div class="popup-row"><strong>Flag:</strong> <span>${fmt(valFlag)}</span></div>
+        <div class="popup-row"><strong>Reason:</strong> <span>${fmt(valReason)}</span></div>
+        <hr>
+        <div class="popup-row"><strong>Method:</strong> <span>${fmt(valAlgo)}</span></div>
+        <div class="popup-row"><strong>MRMS (Obs):</strong> <span>${fmtNum(valMrms)}</span></div>
+        <div class="popup-row"><strong>NBM (Fcst):</strong> <span>${fmtNum(valNbm)}</span></div>
+        <div class="popup-row"><strong>RQI:</strong> <span>${fmtNum(valRqi)}</span></div>
+        <hr>
+        <div style="font-weight: bold; margin-bottom: 5px; color: #333;">3-Day Timeline:</div>
+        ${historyHtml}
+    `;
+    
+    overlay.setPosition(coordinate);
+}
 
     let currentHoveredFeature = null;
     let hoverAnimFrame = null;
